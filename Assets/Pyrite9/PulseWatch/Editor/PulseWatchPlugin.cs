@@ -246,6 +246,8 @@ namespace Pyrite9.PulseWatch
 
         // D68: this build's colours (the inspector's), set at the top of BuildOne — the material builders below read them
         static Color accent = Accent, wpColor = WaypointColor;
+        // D77: this build's show-over-sleeve m (the inspector's), set with the colours — every _DepthBias below is DepthBias x s x m
+        static float overSleeve = 1f;
         static Color Opaque(Color c) { c.a = 1f; return c; }
 
         static void BuildOne(BuildContext ctx, PulseWatch pw, StringBuilder log, PwBuildRecord.Entry rec, List<GameObject> outside)
@@ -267,6 +269,7 @@ namespace Pyrite9.PulseWatch
             var made = new List<Object>();
             accent = Opaque(pw.accentColor);   // D68
             wpColor = Opaque(pw.waypointColor);
+            overSleeve = pw.overSleeve;   // D77 (Sanitize above has pulled it into [1, 4])
             log.AppendLine($"colours: accent #{ColorUtility.ToHtmlStringRGB(accent)}, waypoint #{ColorUtility.ToHtmlStringRGB(wpColor)}");
 
             // a seat on each wrist (the watch's pose there); Watch follows one of them (VRC Parent Constraint, menu: right hand)
@@ -274,7 +277,12 @@ namespace Pyrite9.PulseWatch
             var seatR = Seat(root, anim, avatar, pw, false, log);
             if (seatL.seat == null || seatR.seat == null) { log.AppendLine("WARN lower arm / hand bone missing — watch not built"); return; }
             var home = left ? seatL : seatR;
+            // D76: two scales — s = the forearm's (where the watch sits, the detection pairs, the depth bias, the hand's laser
+            // fallback); v = s x k (size) = the watch itself and what the finger presses (disc, plate, tabs and their receivers,
+            // glass, drip, flashlight start, debug meter, the plate's spot for the FX's Side clips — that one must equal PlateBase's)
             float s = home.s;
+            float k = pw.size;
+            float v = s * k;
             var watch = Child(root, "Watch", new Pose(home.seat.position, home.seat.rotation));
             var mount = watch.gameObject.AddComponent<VRCParentConstraint>();
             mount.Sources.Add(new VRCConstraintSource(seatL.seat, left ? 1f : 0f));   // source0 = left, back of the wrist (Side clips)
@@ -310,7 +318,7 @@ namespace Pyrite9.PulseWatch
             var holo = Unit(watch, "Holo", Vector3.zero);
             holo.localRotation = Quaternion.LookRotation(new Vector3(left ? -1f : 1f, 0f, 0f), Vector3.up);
             // Face / Panel = the unit-scale objects the FX scales (pop-up / fold, both only while open), the sized quads under them
-            var face = Unit(holo, "Face", new Vector3(0f, DiscLift * s, 0f));
+            var face = Unit(holo, "Face", new Vector3(0f, DiscLift * v, 0f));
             var discMat = Clocked(Mat(shader, 1f, made));
             if (discMat != null)
             {
@@ -323,13 +331,15 @@ namespace Pyrite9.PulseWatch
                 discMat.SetFloat("_Layered", 1f);
             }
             // the disc in layers (D42): six quads stacked up the normal, each drawing one layer of the picture
-            Visual(face, "Disc", Vector3.zero, new Vector3(DiscSize, 1f, DiscSize) * s, LayeredDisc(made), discMat, true);
+            Visual(face, "Disc", Vector3.zero, new Vector3(DiscSize, 1f, DiscSize) * v, LayeredDisc(made), discMat, true);
             face.gameObject.SetActive(false);
             var panel = Unit(holo, "Panel", Vector3.zero);
             float plateH = PlateWidth / PlateAspect;
             // the plate's spot on the disc plane, below the centre toward the hand (D18; Side clips flip X) — lifted toward the eyes
             // once they exist (D19, below); Plate follows the lifted point, turned as the disc
-            var plateBase = Unit(panel, "PlateBase", new Vector3((left ? 1f : -1f) * PlateOut, DiscLift, -PlateDown) * s);
+            // (v — the FX's Side clips write this same spot, PulseWatchAnimator.Build below: the two must stay equal)
+            var plateSpot = new Vector3(PlateOut, DiscLift, -PlateDown) * v;
+            var plateBase = Unit(panel, "PlateBase", new Vector3((left ? 1f : -1f) * plateSpot.x, plateSpot.y, plateSpot.z));
             var plate = Unit(panel, "Plate", plateBase.localPosition);
             var plateMat = Clocked(Mat(shader, 0f, made));
             if (plateMat != null)
@@ -337,16 +347,16 @@ namespace Pyrite9.PulseWatch
                 plateMat.SetFloat("_Aspect", PlateAspect);
                 plateMat.SetFloat("_CoordOn", pw.coordinates ? 1f : 0f);
             }
-            Visual(plate, "Quad", Vector3.zero, new Vector3(PlateWidth, 1f, plateH) * s, quad, plateMat, true);
+            Visual(plate, "Quad", Vector3.zero, new Vector3(PlateWidth, 1f, plateH) * v, quad, plateMat, true);
             // beams from the plate's corners straight down toward the disc plane, fading (the shader turns them to the camera)
             var beamMat = Mat(shader, 3f, made);
-            foreach (var m in new[] { discMat, plateMat, beamMat }) if (m != null) m.SetFloat("_DepthBias", DepthBias * s);
+            foreach (var m in new[] { discMat, plateMat, beamMat }) if (m != null) m.SetFloat("_DepthBias", DepthBias * s * overSleeve);   // s: the sleeve is the arm's (D76); x m show over sleeve (D77)
             var up = Quaternion.LookRotation(Vector3.up, Vector3.forward);
             int bi = 0;
             foreach (var (cx, cz) in new[] { (-1f, -1f), (1f, -1f), (-1f, 1f), (1f, 1f) })
             {
-                var corner = new Vector3(cx * PlateWidth, 0f, cz * plateH) * 0.5f * s;
-                Visual(plate, "Beam" + bi++, corner - new Vector3(0f, BeamLength * 0.5f * s, 0f), new Vector3(0.0006f * s, 1f, BeamLength * s), quad, beamMat, true).transform.localRotation = up;
+                var corner = new Vector3(cx * PlateWidth, 0f, cz * plateH) * 0.5f * v;
+                Visual(plate, "Beam" + bi++, corner - new Vector3(0f, BeamLength * 0.5f * v, 0f), new Vector3(0.0006f * v, 1f, BeamLength * v), quad, beamMat, true).transform.localRotation = up;
             }
             panel.gameObject.SetActive(false);
             var dbgMat = pw.debugMeter ? Mat(shader, 2f, made) : null;
@@ -358,7 +368,7 @@ namespace Pyrite9.PulseWatch
                 dbgMat.SetVector("_ThGazeOpen", Prox(gazeO));
                 dbgMat.SetVector("_ThGazeClose", Prox(gazeC));
             }
-            if (pw.debugMeter) Visual(watch, "Debug", new Vector3(0f, 0.03f, -0.065f) * s, new Vector3(0.08f, 1f, 0.03f) * s, quad, dbgMat, false);   // toward the elbow, clear of the disc
+            if (pw.debugMeter) Visual(watch, "Debug", new Vector3(0f, 0.03f, -0.065f) * v, new Vector3(0.08f, 1f, 0.03f) * v, quad, dbgMat, false);   // toward the elbow, clear of the disc
 
             // eyes: pivot under the neck at the head joint, copying the head rotation
             var neckBone = anim.GetBoneTransform(HumanBodyBones.Neck) != null ? HumanBodyBones.Neck
@@ -391,7 +401,7 @@ namespace Pyrite9.PulseWatch
             // D19: the plate lifted from its spot toward the eyes — along the line of sight it stays on that spot on screen at any
             // angle, and in front of the disc (lifted along the face normal it rode up the screen at a slant — v8 VR)
             var plateAim = AimAt(plateBase, "PlateAim", eye, log);
-            var plateTip = Child(plateAim, "PlateTip", new Pose(plateAim.position + plateAim.forward * PlateLift * s, plateAim.rotation));
+            var plateTip = Child(plateAim, "PlateTip", new Pose(plateAim.position + plateAim.forward * PlateLift * v, plateAim.rotation));
             plate.position = plateTip.position;
             Follow(plate, plateTip, true);
             // D47: source1 = the disc centre, weight 0 — the FX raises it while opening, so the plate starts tucked toward the disc
@@ -409,20 +419,20 @@ namespace Pyrite9.PulseWatch
             // the tabs under the plate (D46): the waypoint button and the flashlight tab side by side, one alone in the middle
             float tabShift = pw.waypoint && pw.flashlight ? (ButtonW + TabGap) * 0.5f : 0f;
             bool tag = false;
-            bool wp = pw.waypoint && BuildWaypoint(root, avatar, anim, plate, face, frame, discMat, left, -tabShift, s, shader, MarkName(pw, log),
+            bool wp = pw.waypoint && BuildWaypoint(root, avatar, anim, plate, face, frame, discMat, left, -tabShift, s, v, shader, MarkName(pw, log),
                 made, log, out beamL, out beamR, out tag);
-            bool flash = pw.flashlight && BuildFlash(watch, eye, plate, shader, left, tabShift, s, made, log);
+            bool flash = pw.flashlight && BuildFlash(watch, eye, plate, shader, left, tabShift, s, v, made, log);
             // compass (D27 2): a quad skinned to the disc whose root bone is the frame — the shader reads the heading from it
             bool compass = pw.compass && discMat != null;
             if (compass) DiscOverlay(face, "Compass", frame, discMat, 6f, CompassLift, made);
             // glass (D41): the glass under the disc and the plate, and the hologram's light running down to the forearm (10-119:
             // neither reads the screen any more, so each stands alone)
             var tabs = new[] { wp ? plate.Find("Button") : null, flash ? plate.Find("LightTab") : null }.Where(t => t != null).ToArray();
-            bool frost = pw.frost && BuildFrost(face, plate, tabs, s, quad, made, log);
-            bool drip = pw.drip && BuildDrip(face, plate, tabs, plateMat, s, made, log)
+            bool frost = pw.frost && BuildFrost(face, plate, tabs, s, v, quad, made, log);
+            bool drip = pw.drip && BuildDrip(face, plate, tabs, plateMat, s, v, made, log)
                 && LiveDrip(avatar, face, panel, plate, discMat, plateMat, made, log);
 
-            // detection pairs (L and the receiver radius scale with the forearm)
+            // detection pairs (L and the receiver radius scale with the forearm — s, not the size: the test is an angle, r ∝ L)
             float L = Arm * s;
             float r = 2f * L * Mathf.Sin(MaxAngle * 0.5f * Mathf.Deg2Rad);
             // face: receiver on the face normal, sender aimed at the eyes
@@ -439,7 +449,7 @@ namespace Pyrite9.PulseWatch
             Sender(watchTip, GazeTag);
 
             // FX, parameters, menu
-            var fx = PulseWatchAnimator.Build(faceO, faceC, gazeO, gazeC, pw.dwell, pw.radar, scan, new Vector3(PlateOut, DiscLift, -PlateDown) * s, wp, tag, beamL, beamR,
+            var fx = PulseWatchAnimator.Build(faceO, faceC, gazeO, gazeC, pw.dwell, pw.radar, scan, plateSpot, wp, tag, beamL, beamR,
                 flash, frost, compass, pw.voiceRing, pw.fps, pw.sessionTime, pw.debugMeter, made);
             log.AppendLine($"fx: {fx.layers.Length} layers, {fx.parameters.Length} parameters");
             var merge = root.gameObject.AddComponent<ModularAvatarMergeAnimator>();
@@ -474,12 +484,12 @@ namespace Pyrite9.PulseWatch
             ps.parameters.Add(Param(One, ParameterSyncType.NotSynced, 1f));
             ps.parameters.Add(Param(Local, ParameterSyncType.NotSynced, 0f));   // D70
             if (pw.voiceRing)
-                foreach (var (p, v) in new[] { (VoiceS, 0f), (VoiceRiseK, VoiceRise), (VoiceRiseK1, 1f - VoiceRise), (VoiceFallK, VoiceFall), (VoiceFallK1, 1f - VoiceFall) })
-                    ps.parameters.Add(Param(p, ParameterSyncType.NotSynced, v));
+                foreach (var (p, init) in new[] { (VoiceS, 0f), (VoiceRiseK, VoiceRise), (VoiceRiseK1, 1f - VoiceRise), (VoiceFallK, VoiceFall), (VoiceFallK1, 1f - VoiceFall) })
+                    ps.parameters.Add(Param(p, ParameterSyncType.NotSynced, init));
             if (pw.radar)
             {
                 ps.parameters.Add(Param(RadarLive, ParameterSyncType.NotSynced, 0f));
-                foreach (var (k, b, i) in AllSlices()) ps.parameters.Add(Param(Cell(k, b, i), ParameterSyncType.NotSynced, 0f));
+                foreach (var (sl, b, i) in AllSlices()) ps.parameters.Add(Param(Cell(sl, b, i), ParameterSyncType.NotSynced, 0f));
             }
 
             if (wp)
@@ -502,8 +512,8 @@ namespace Pyrite9.PulseWatch
             Prewarm(root, anim, made, log);
 
             foreach (var o in made.Where(o => o != null && !EditorUtility.IsPersistent(o))) ctx.AssetSaver.SaveAsset(o);
-            log.AppendLine($"wrist: {(left ? "left" : "right")} by default, menu switches (D18); sizes x{s:0.00}, L {L:0.000} m, receiver r {r:0.000} m");
-            log.AppendLine($"layout D16: disc {DiscSize * s * 1000f:0} mm at +{DiscLift * s * 1000f:0} mm, clock plate {PlateWidth * s * 1000f:0} x {PlateWidth / PlateAspect * s * 1000f:0} mm on a spot {PlateOut * s * 1000f:0} mm toward the hand and {PlateDown * s * 1000f:0} mm below the centre (D18), lifted {PlateLift * s * 1000f:0} mm toward the eyes (D19), turning with the head, radar on the disc {(pw.radar ? "on" : "off")}");
+            log.AppendLine($"wrist: {(left ? "left" : "right")} by default, menu switches (D18); forearm x{s:0.00}, size x{k:0.00} -> x{v:0.00} (D76), over sleeve x{overSleeve:0.00} = {DepthBias * s * overSleeve * 1000f:0} mm (D77), L {L:0.000} m, receiver r {r:0.000} m");
+            log.AppendLine($"layout D16: disc {DiscSize * v * 1000f:0} mm at +{DiscLift * v * 1000f:0} mm, clock plate {PlateWidth * v * 1000f:0} x {PlateWidth / PlateAspect * v * 1000f:0} mm on a spot {PlateOut * v * 1000f:0} mm toward the hand and {PlateDown * v * 1000f:0} mm below the centre (D18), lifted {PlateLift * v * 1000f:0} mm toward the eyes (D19), turning with the head, radar on the disc {(pw.radar ? "on" : "off")}");
             log.AppendLine($"thresholds (normal / loose / strict, deg -> proximity): face open {Fmt(faceO)} close {Fmt(faceC)}, gaze open {Fmt(gazeO)} close {Fmt(gazeC)}, dwell {pw.dwell:0.00} s");
             log.AppendLine($"clock: UTC{(offset < 0 ? "-" : "+")}{System.Math.Abs(offset) / 60}:{System.Math.Abs(offset) % 60:00} ({(pw.autoTimeZone ? "this PC, " + System.TimeZoneInfo.Local.Id : "set by hand")}){(dst.shift != 0 ? $", daylight saving +{dst.shift} min from {dst.start} to {dst.end} (D72)" : "")}{(pw.hour12 ? ", 12-hour AM/PM (D74)" : "")}");
             log.AppendLine($"built: {made.Count} assets, {cells} radar receivers (60 cells); features: radar {On(pw.radar)}, scan {On(scan)} (depth light {On(depth)}), waypoint {On(wp)}, voice ring {On(pw.voiceRing)}, fps {On(pw.fps)}, coordinates {On(pw.coordinates)}, compass {On(compass)}, session time {On(pw.sessionTime)}, blur {On(frost)}, light drip {On(drip)}, flashlight {On(flash)}, debug meter {On(pw.debugMeter)}");
@@ -511,6 +521,8 @@ namespace Pyrite9.PulseWatch
             rec.built = true;
             rec.side = (int)pw.side;
             rec.scale = s;
+            rec.size = k;
+            rec.overSleeve = overSleeve;
             rec.utcOffsetMinutes = offset;
             rec.autoTimeZone = pw.autoTimeZone;
             rec.daylightSaving = dst.shift != 0;
@@ -681,7 +693,7 @@ namespace Pyrite9.PulseWatch
         // waypoint (D26-D30): button + receivers under the plate, a laser on each hand, the drop ray, the mark. Full beam scales
         // (local, ratio 1) go to the FX, which scales them by the raycast's _Ratio
         static bool BuildWaypoint(Transform root, Transform avatar, Animator anim, Transform plate, Transform face, Transform frame, Material discMat,
-            bool left, float tabX, float s, Shader shader, string tagName, List<Object> made, StringBuilder log, out Vector3 beamL, out Vector3 beamR,
+            bool left, float tabX, float s, float v, Shader shader, string tagName, List<Object> made, StringBuilder log, out Vector3 beamL, out Vector3 beamR,
             out bool tagged)
         {
             beamL = beamR = Vector3.zero;
@@ -689,7 +701,7 @@ namespace Pyrite9.PulseWatch
             var markShader = Shader.Find(MarkShaderName);
             if (markShader == null) { log.AppendLine($"WARN shader {MarkShaderName} not found — no waypoint"); return false; }
 
-            BuildTab(plate, "Button", tabX, s, shader, 0f, WpPress, left, made);
+            BuildTab(plate, "Button", tabX, s, v, shader, 0f, WpPress, left, made);
 
             // where the laser hits (+Z = the surface normal) with the owner's reticle, and the mark's seat there (+Y off the surface:
             // the diamond stands off the floor, wall or ceiling — D35, was a drop ray to the floor below, D29 Q15)
@@ -782,7 +794,7 @@ namespace Pyrite9.PulseWatch
                 pipMat.SetFloat("_WpUnit", Lossy(frame));
             }
             pip.SetActive(false);
-            log.AppendLine($"waypoint: button {ButtonW * s * 1000f:0} x {ButtonH * s * 1000f:0} mm under the plate, depth receiver r {PressRadius * s * 1000f:0} mm at {PressDepth * s * 1000f:0} mm behind (down {PressOn} / up {PressOff}, hold {HoldTime} s = clear), laser {LaserReach} m (floor, wall or ceiling), mark: diamond bobbing {HoverAmp * 100f:0} cm / {HoverPeriod} s (through walls), on the disc in the {frame.name} frame");
+            log.AppendLine($"waypoint: button {ButtonW * v * 1000f:0} x {ButtonH * v * 1000f:0} mm under the plate, depth receiver r {PressRadius * v * 1000f:0} mm at {PressDepth * v * 1000f:0} mm behind (down {PressOn} / up {PressOff}, hold {HoldTime} s = clear), laser {LaserReach} m (floor, wall or ceiling), mark: diamond bobbing {HoverAmp * 100f:0} cm / {HoverPeriod} s (through walls), on the disc in the {frame.name} frame");
             return true;
         }
 
@@ -794,10 +806,10 @@ namespace Pyrite9.PulseWatch
         // the light reads as the watch's (D50: no lens glint at its start). The FX turns it on from the local Flash only, so it lights
         // the wearer's view alone; the wearer's own body (PlayerLocal, and its mirror copy) is left out of the light so the hand in
         // front of it doesn't burn white
-        static bool BuildFlash(Transform watch, Transform eye, Transform plate, Shader shader, bool left, float tabX, float s, List<Object> made, StringBuilder log)
+        static bool BuildFlash(Transform watch, Transform eye, Transform plate, Shader shader, bool left, float tabX, float s, float v, List<Object> made, StringBuilder log)
         {
-            BuildTab(plate, "LightTab", tabX, s, shader, 1f, FlashPress, left, made);
-            var lt = Child(watch, "Flashlight", new Pose(watch.position + watch.up * 0.01f * s + watch.forward * 0.02f * s, eye.rotation));
+            BuildTab(plate, "LightTab", tabX, s, v, shader, 1f, FlashPress, left, made);
+            var lt = Child(watch, "Flashlight", new Pose(watch.position + watch.up * 0.01f * v + watch.forward * 0.02f * v, eye.rotation));
             var aim = lt.gameObject.AddComponent<VRCRotationConstraint>();
             aim.Sources.Add(new VRCConstraintSource(eye, 1f));
             aim.IsActive = true;
@@ -820,28 +832,29 @@ namespace Pyrite9.PulseWatch
                 beam.SetColor("_Color", FlashColor);
                 beam.SetFloat("_Gain", FlashBeamGain);
                 beam.SetFloat("_Start", FlashBeamStart);
-                Visual(lt, "Beam", Vector3.zero, new Vector3(FlashBeamWidth, 1f, FlashBeamLength) * s / Lossy(lt), beamQuad, beam, true);
+                Visual(lt, "Beam", Vector3.zero, new Vector3(FlashBeamWidth, 1f, FlashBeamLength) * v / Lossy(lt), beamQuad, beam, true);
             }
             else log.AppendLine($"WARN shader {MarkShaderName} not found — flashlight without its beam");
             lt.gameObject.SetActive(false);
-            log.AppendLine($"flashlight: tab {(tabX == 0f ? "alone under the plate" : "beside the waypoint button")}, spot {FlashAngle:0} deg, {FlashRange:0} m, intensity {FlashIntensity}, from the watch along the gaze, beam {FlashBeamLength * s * 100f:0} cm, local only (a Light: Performance Poor)");
+            log.AppendLine($"flashlight: tab {(tabX == 0f ? "alone under the plate" : "beside the waypoint button")}, spot {FlashAngle:0} deg, {FlashRange:0} m, intensity {FlashIntensity}, from the watch along the gaze, beam {FlashBeamLength * v * 100f:0} cm, local only (a Light: Performance Poor)");
             return true;
         }
 
         // a tab under the plate (the waypoint button D28 B, the flashlight tab D46): a unit object (the receivers stay round), the
         // tab quad under it (_Icon 0 waypoint / 1 flashlight); the depth receivers' centres behind the face (the plate's +Y faces
-        // the eyes), one per index — only the one for the other hand is on (Side clips)
-        static void BuildTab(Transform plate, string name, float tabX, float s, Shader shader, float icon, string press, bool left, List<Object> made)
+        // the eyes), one per index — only the one for the other hand is on (Side clips). D76: the tab and its receivers on v (the
+        // seen tab and the press test grow together), the depth bias on s
+        static void BuildTab(Transform plate, string name, float tabX, float s, float v, Shader shader, float icon, string press, bool left, List<Object> made)
         {
-            var tab = Unit(plate, name, new Vector3(tabX, 0f, -ButtonDown) * s);
+            var tab = Unit(plate, name, new Vector3(tabX, 0f, -ButtonDown) * v);
             var m = Mat(shader, 4f, made);
             TabMat(m, s);
             if (m != null) m.SetFloat("_Icon", icon);
-            Visual(tab, "Quad", Vector3.zero, new Vector3(ButtonW, 1f, ButtonH) * s, ButtonMesh(made), m, true);
+            Visual(tab, "Quad", Vector3.zero, new Vector3(ButtonW, 1f, ButtonH) * v, ButtonMesh(made), m, true);
             foreach (var (receiver, tag, on) in new[] { ("PressL", "FingerIndexL", !left), ("PressR", "FingerIndexR", left) })
             {
-                var t = Child(tab, receiver, new Pose(tab.position - tab.up * PressDepth * s, tab.rotation));
-                Receiver(t, PressRadius * s, press, tag);
+                var t = Child(tab, receiver, new Pose(tab.position - tab.up * PressDepth * v, tab.rotation));
+                Receiver(t, PressRadius * v, press, tag);
                 t.gameObject.SetActive(on);
             }
         }
@@ -849,7 +862,7 @@ namespace Pyrite9.PulseWatch
         // glass (D41): a quad just under the disc and one under the plate (PulseWatchFrost — no GrabPass since 10-119: the blurred
         // reflection probe behind + smoke + sheen). Children of Face / Plate, so they pop and grow with them and hide with them.
         // The tabs under the plate get one each too (D44 waypoint, D46 flashlight), under their own unit objects
-        static bool BuildFrost(Transform face, Transform plate, Transform[] tabs, float s, Mesh quad, List<Object> made, StringBuilder log)
+        static bool BuildFrost(Transform face, Transform plate, Transform[] tabs, float s, float v, Mesh quad, List<Object> made, StringBuilder log)
         {
             var frostShader = Shader.Find(FrostShaderName);
             if (frostShader == null) { log.AppendLine($"WARN shader {FrostShaderName} not found — no blur"); return false; }
@@ -861,9 +874,9 @@ namespace Pyrite9.PulseWatch
                 var m = new Material(frostShader) { name = shape == 0f ? "PulseWatch Frost Disc" : shape == 1f ? "PulseWatch Frost Plate" : "PulseWatch Frost Button" };
                 m.SetFloat("_Shape", shape);
                 m.SetFloat("_Aspect", shape == 2f ? ButtonW / ButtonH : PlateAspect);
-                m.SetFloat("_DepthBias", DepthBias * s);
+                m.SetFloat("_DepthBias", DepthBias * s * overSleeve);   // s x m, as the disc's (D76, D77)
                 made.Add(m);
-                Visual(parent, "Frost", new Vector3(0f, -0.0005f * s, 0f), size * s, mesh, m, true);   // just under the disc / plate quad
+                Visual(parent, "Frost", new Vector3(0f, -0.0005f * v, 0f), size * v, mesh, m, true);   // just under the disc / plate quad
             }
             return true;
         }
@@ -871,11 +884,13 @@ namespace Pyrite9.PulseWatch
         // light drip (D41, 10-56; the plate's D43): one board on Face's origin and one on the clock plate's, both turned to the camera
         // about Face's normal by their shader (PulseWatchDrip), trailing what the hologram lights down the normal toward the forearm
         // (wrist-vertical, D41), hidden when looked at along it. What they trail is set by LiveDrip (the baked pictures). Both:
-        // unit-scale sizes x s through their own scale, so the disc's narrows as Face closes and the plate's as the panel does
-        static bool BuildDrip(Transform face, Transform plate, Transform[] tabs, Material plateMat, float s, List<Object> made, StringBuilder log)
+        // unit-scale sizes x v through their own scale, so the disc's narrows as Face closes and the plate's as the panel does.
+        // The shader multiplies _DepthBias by the board's Y scale (v): divided by the size here, so it stays on s like the disc's (D76)
+        static bool BuildDrip(Transform face, Transform plate, Transform[] tabs, Material plateMat, float s, float v, List<Object> made, StringBuilder log)
         {
             var dripShader = Shader.Find(DripShaderName);
             if (dripShader == null) { log.AppendLine($"WARN shader {DripShaderName} not found — no light drip"); return false; }
+            float biasK = s / v;
             Material DripMat(string name, float halfW, float top, float k)
             {
                 var m = new Material(dripShader) { name = name };
@@ -884,14 +899,14 @@ namespace Pyrite9.PulseWatch
                 m.SetFloat("_Len", DripLength * k);
                 m.SetFloat("_Bottom", (DripLength + 0.005f) * k);
                 m.SetFloat("_Col", m.GetFloat("_Col") * k);
-                m.SetFloat("_DepthBias", (DepthBias + DripBias) * k);
+                m.SetFloat("_DepthBias", (DepthBias * overSleeve + DripBias) * k * biasK);   // D77: only the hologram's part grows — DripBias stays the margin past it
                 made.Add(m);
                 return m;
             }
             // the vertex shader places the corners; the mesh's bounds cover every way the board can turn
             var board = QuadMesh(made, "PulseWatch Drip Board", new Bounds(new Vector3(0f, (DripTop - DripLength) * 0.5f, 0f),
                 new Vector3(2f * DripHalfWidth, DripTop + DripLength + 0.005f, 2f * DripHalfWidth)));
-            Visual(face, "Drip", Vector3.zero, Vector3.one * s, board, DripMat("PulseWatch Drip", DripHalfWidth, DripTop, 1f), true);
+            Visual(face, "Drip", Vector3.zero, Vector3.one * v, board, DripMat("PulseWatch Drip", DripHalfWidth, DripTop, 1f), true);
 
             // the plate's (10-120): a plain board on the plate like the disc's — the plate keeps Holo's axes (no rotation of its own),
             // and a mesh renderer's matrix carries every scale above it at run time (the avatar's root, VRChat avatar scaling), which
@@ -899,7 +914,7 @@ namespace Pyrite9.PulseWatch
             // has no scale: on Kipfel (root 1.12) the plate's picture came out 1/1.12 the size of the plate
             var plateBoard = QuadMesh(made, "PulseWatch Drip Plate Board", new Bounds(new Vector3(0f, (PlateDripTop - DripLength) * 0.5f, 0f),
                 new Vector3(2f * PlateDripHalfWidth, PlateDripTop + DripLength + 0.005f, 2f * PlateDripHalfWidth)));
-            Visual(plate, "Drip", Vector3.zero, Vector3.one * s, plateBoard, DripMat("PulseWatch Drip Plate", PlateDripHalfWidth, PlateDripTop, 1f), true);
+            Visual(plate, "Drip", Vector3.zero, Vector3.one * v, plateBoard, DripMat("PulseWatch Drip Plate", PlateDripHalfWidth, PlateDripTop, 1f), true);
             return true;
         }
 
@@ -959,8 +974,8 @@ namespace Pyrite9.PulseWatch
         }
 
         // the disc's drip board as a second submesh + material on Face/Disc. Disc and Drip share Face as parent and the origin; the
-        // board shader reads only uv, the origin, the axes and the Y scale (s on both), and the X scale for the width (Disc's is
-        // DiscSize x s), so _HalfW is divided by DiscSize
+        // board shader reads only uv, the origin, the axes and the Y scale (v on both), and the X scale for the width (Disc's is
+        // DiscSize x v), so _HalfW is divided by DiscSize
         static void IntoDisc(Transform drip, Material m, List<Object> made)
         {
             var discT = drip.parent.Find("Disc");
@@ -988,7 +1003,7 @@ namespace Pyrite9.PulseWatch
             mesh.subMeshCount = 2;
             mesh.SetTriangles(src.triangles, 0);
             mesh.SetTriangles(board.triangles.Select(t => t + b).ToArray(), 1);
-            var bb = board.bounds;   // board units (Drip's scale s) into Disc's (X / Z: DiscSize x s)
+            var bb = board.bounds;   // board units (Drip's scale v) into Disc's (X / Z: DiscSize x v)
             var bounds = src.bounds;
             bounds.Encapsulate(new Bounds(new Vector3(bb.center.x / discSize, bb.center.y, bb.center.z / discSize), new Vector3(bb.size.x / discSize, bb.size.y, bb.size.z / discSize)));
             mesh.bounds = bounds;
@@ -1055,7 +1070,7 @@ namespace Pyrite9.PulseWatch
         {
             var discT = face.Find("Disc");
             var skin = QuadMesh(made, $"PulseWatch {name} Quad", new Bounds(Vector3.zero, new Vector3(1f, 0.2f, 1f)));
-            skin.vertices = skin.vertices.Select(p => p + Vector3.up * lift).ToArray();   // D53: its own layer over the disc (Disc's Y = m x s)
+            skin.vertices = skin.vertices.Select(p => p + Vector3.up * lift).ToArray();   // D53: its own layer over the disc (Disc's Y = m x v)
             skin.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 0, weight0 = 1f }, 4).ToArray();
             skin.bindposes = new[] { Matrix4x4.identity };   // the quad is in Disc's own space
             var go = new GameObject(name);
@@ -1350,7 +1365,7 @@ namespace Pyrite9.PulseWatch
 
         static Mesh QuadMesh(List<Object> made) => QuadMesh(made, "PulseWatch Quad", new Bounds(Vector3.zero, new Vector3(1f, 0.2f, 1f)));
 
-        // the radar disc in layers (D42): one quad per layer at DiscLayers[k] up the normal (the Disc object's Y scale is s, so
+        // the radar disc in layers (D42): one quad per layer at DiscLayers[k] up the normal (the Disc object's Y scale is v, so
         // these are unit-scale metres), uv1.x = the layer — emitted from the lowest up, so they blend back to front seen from above
         static Mesh LayeredDisc(List<Object> made)
         {
@@ -1375,7 +1390,7 @@ namespace Pyrite9.PulseWatch
 
         // the tabs under the plate, thick (D52): a top face at ButtonThick (the unit quad's uv, uv1 (0, 1)) over side walls along
         // the shader's cut-corner outline (uv = the outline point, uv1 (1, 0 at the base / 1 at the top)). Walls first, so the
-        // top draws over them. Local units: X / Z the unit quad (scaled by the tab size), Y metres x s (the Y scale)
+        // top draws over them. Local units: X / Z the unit quad (scaled by the tab size), Y metres x v (the Y scale)
         static Mesh ButtonMesh(List<Object> made)
         {
             float a = ButtonW / ButtonH, t = ButtonThick;
@@ -1411,13 +1426,13 @@ namespace Pyrite9.PulseWatch
         }
 
         // the tabs' material settings shared by the waypoint button and the flashlight tab (D52: the receiver's geometry for the
-        // sinking top, in the tab's local Y units = metres x s)
+        // sinking top, in the tab's local Y units = metres x v; the depth bias in metres x s — D76)
         static void TabMat(Material m, float s)
         {
             if (m == null) return;
             m.SetFloat("_Aspect", ButtonW / ButtonH);
             m.SetFloat("_PressOn", PressOn);
-            m.SetFloat("_DepthBias", DepthBias * s);
+            m.SetFloat("_DepthBias", DepthBias * s * overSleeve);   // D77
             m.SetFloat("_PressR", PressRadius);
             m.SetFloat("_PressD", PressDepth);
         }

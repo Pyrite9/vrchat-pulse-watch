@@ -38,10 +38,19 @@ namespace Pyrite9.PulseWatch
         public Color waypointColor = new Color(0.30f, 0.85f, 1f);
 
         [Header("Placement")]
-        [Range(0.6f, 1f), Tooltip("Where along the forearm (elbow 0 -> wrist joint 1) the watch sits.")]
+        // D76 (0.1.5): ranges widened from [0.6, 1] / [0.03, 0.2] — the build's Sanitize pulls values back to these
+        [Range(0.3f, 1f), Tooltip("Where along the forearm (elbow 0 -> wrist joint 1) the watch sits.")]
         public float alongForearm = 0.88f;
-        [Range(0.03f, 0.2f), Tooltip("Height of the watch face above the forearm's axis, as a share of the forearm length.")]
+        [Range(0.02f, 0.4f), Tooltip("Height of the watch face above the forearm's axis, as a share of the forearm length.")]
         public float wristRadius = 0.09f;
+        // D76 (0.1.5): k on the forearm's scale s — the watch itself (disc, plate, tabs, glass, drip) is s x k; where it sits and
+        // the detection stay on s. Baked at build, so others see the same size. Older components read the default 1
+        [Range(0.5f, 2f), Tooltip("Size of the watch: multiplies the size fitted to the forearm (1 = as fitted). Applied at build — others see the same size.")]
+        public float size = 1f;
+        // D77 (0.1.5): m on the watch's depth bias (DepthBias x s) — draws the watch over sleeves / hands this many times farther
+        // in front of it. Baked at build. Older components read the default 1
+        [Range(1f, 4f), Tooltip("Show over sleeve: the watch draws over clothes and hands within this many times its usual distance in front of it (1 = as before). Raise the face height first.")]
+        public float overSleeve = 1f;
 
         [Header("Detection (degrees)")]
         [Tooltip("Watch face toward the eyes: opens inside this angle (normal sensitivity). Loose / strict add +-10.")]

@@ -1,6 +1,6 @@
 # Pyrite9 Pulse Watch
 
-Version 0.1.4 (2026-11-18)
+Version 0.1.5 (2026-11-29)
 
 A pop-up wristwatch gimmick for VRChat avatars. Drop the prefab into a humanoid avatar and it fits the watch to that avatar's forearm when you build.
 Turn your wrist to your eyes as if checking the time and a hologram opens over the watch — your local time, a radar of the people around you, a scan wave, and waypoint and flashlight buttons you press with a finger. Move the wrist away and it folds up.
@@ -59,7 +59,7 @@ Older versions and preview versions (alpha / beta) have not been tested.
    - "Put the watch inside an avatar (under the object with the VRC Avatar Descriptor)." means the watch is outside the avatar. If "No build yet" stays after a build, the build did not reach the watch (check the Console for red compile errors, and check that the watch object is not switched off).
    - Warnings also appear in the Console (`Window > General > Console`) as yellow lines starting with `[Pyrite9 Pulse Watch] WARN` — see "Troubleshooting". Details go to `Logs/Pyrite9_PulseWatch_build.txt` in your project folder.
 
-At build time the watch measures the avatar's forearm, hand and head and fits the watch's position and size (in proportion to the forearm), the back-of-the-hand direction, the eye position, and the index fingertip the laser starts from. Your scene is not changed — only the copy made for the build is.
+At build time the watch measures the avatar's forearm, hand and head and fits the watch's position and size (in proportion to the forearm, times the inspector's **Size**), the back-of-the-hand direction, the eye position, and the index fingertip the laser starts from. Your scene is not changed — only the copy made for the build is.
 
 ## Expression Menu
 
@@ -122,12 +122,14 @@ For each feature: what you (the wearer) and others see, and what it adds to the 
 | Glass blur | Yes | Yes | 4 renderers, 4 material slots, 8 polygons |
 | Light drip | Yes | Yes | 1 renderer, 2 material slots (one of them a second slot on the disc), 4 polygons, 0.45 MB texture memory (two pictures of this watch baked at build time) |
 | Debug meter (off by default) | When switched on in the menu | No | 1 FX layer, 1 renderer, 1 material slot, 2 polygons |
+| Size (setting, 0.1.5) | Disc, clock and buttons at that scale | The same size (baked at build) | None — 0 synced bits, parameters, FX layers or contacts |
+| Show over sleeve (setting, 0.1.5) | The watch draws over clothes and hands within that distance in front of it | The same (baked at build, from the viewer's camera) | None — synced bits, parameters, FX layers, contacts and materials unchanged |
 
 - **Runs only on the wearer's PC:** wrist detection, the radar, button presses (all 128 contacts are Local Only), the scan wave and depth light, the flashlight. None of these run on others' PCs.
 - **Also runs on others' PCs:** synced parameters, FX layers (the animator), VRC constraints, the glass and light drip while the hologram is open (the viewer's GPU — no screen copy), the prewarm (once, when your avatar first comes into their view), and the VRC Raycasts while the waypoint laser is on (each screen works out where the mark lands — even with `Show to others` off).
 - While the watch is closed its renderers are off, but the performance stats count what is in the build — the 2 lights count as 2 even before they are switched on on your side.
 - On others' screens each copy of your avatar casts its own laser to place the mark, so its position can differ very slightly. Someone who joins later does not see the mark until you mark again.
-- Menu language, colours, placement and detection angles are baked into the avatar at build time.
+- Menu language, colours, placement, size, show over sleeve and detection angles are baked into the avatar at build time.
 
 ## Performance
 
@@ -179,8 +181,10 @@ Names as they appear in the inspector with Menu language set to English. Double-
 | | Session time | How long you have been in this world (counted from when the avatar loaded; your screen only) — 1 FX layer |
 | | Glass blur | A smoky glass behind the disc and the clock that catches the surroundings softly (the world's reflection probe, blurred). No screen copy |
 | | Light drip | Seen from the side, the light runs down to your wrist; gone when you look at the watch. Reads two pictures of this watch baked at build time (about 0.5 MB) and draws the time, radar, mute and voice live — no screen copy. Works with the glass off too |
-| Placement (× forearm) | Along the forearm | Where the watch sits from the elbow (0) to the wrist joint (1) (0.6–1, default 0.88) |
-| | Face height | Height of the watch face above the forearm's axis (0.03–0.2, default 0.09). Raise it if the face sinks into a thick sleeve |
+| Placement (× forearm) | Along the forearm | Where the watch sits from the elbow (0) to the wrist joint (1) (0.3–1, default 0.88) |
+| | Face height | Height of the watch face above the forearm's axis (0.02–0.4, default 0.09). Raise it if the face sinks into a thick sleeve |
+| | Size | Multiplies the size fitted to the forearm (0.5–2, default 1) — the disc, clock, buttons, glass and drip grow or shrink together; where the watch sits and when it opens stay the same. Others see the same size |
+| | Show over sleeve | Draws the watch over clothes and hands within this distance in front of it (×1–×4, default 1 = as in 0.1.4). The distance follows the forearm length (×1 = 80 mm on a 25 cm forearm) and the inspector shows it in mm. First bring the face out of the sleeve with **Face height**; if it still sinks, raise this. Too much and it also draws over a hand passing close by. While you drag the gauge, and for a moment after a change, the Scene view shows the range as a box on the wrist. Others see the same |
 | Detection (°) | Face — open / close | The watch face turned toward your eyes within this angle opens it (default 40); beyond the close angle it closes (default 55) |
 | | Gaze — open / close | The watch near the middle of your view (head forward vs. the direction to the watch) within this angle opens it (default 45); beyond the close angle it closes (default 60) |
 | | Hold time (s) | Both conditions have to hold this long before it opens (0–1, default 0.15) |
@@ -189,14 +193,14 @@ Names as they appear in the inspector with Menu language set to English. Double-
 | | 12-hour clock (AM/PM) | On: the clock reads `03:24 PM` instead of `15:24` — a small AM/PM left of the big time, the time a little smaller. Off by default (24-hour). Baked at build; everyone sees the same |
 | | └ UTC offset (min) | Used when the above is off (fixed, no daylight saving). Korea / Japan +540, UK 0, US Eastern −300, India +330 (steps of 15) |
 
-- Placement values are fractions of the forearm length, so they fit any avatar size.
+- Placement values are fractions of the forearm length, so they fit any avatar size. If the watch looks too small or too large, adjust **Size**.
 - In Detection, 'close' has to be larger than 'open' — otherwise the watch flickers (the inspector warns).
 - A feature switched off is left out of the build — no objects, contacts, layers or parameters. An indented setting (└) is dimmed and left out while the one above it is off.
 
 The inspector also shows (in the menu language):
 
 - **Version**: once a day it asks GitHub for the latest version and tells you when there is a newer one (see "Notes").
-- **Last build**: the avatar, time, wrist, size, clock time zone, feature count, synced bits, FX layer count, contact count and warnings of the last Play / Build & Test / upload. Buttons open the build log and this README. **OK** folds away a warning you have seen, for that avatar.
+- **Last build**: the avatar, time, wrist, size, show over sleeve (when not 1), clock time zone, feature count, synced bits, FX layer count, contact count and warnings of the last Play / Build & Test / upload. Buttons open the build log and this README. **OK** folds away a warning you have seen, for that avatar.
 - **Changelog**: this version's changes (read from this README).
 
 ## Troubleshooting
@@ -210,6 +214,7 @@ Console warnings are in English. **Last build** in the inspector shows the same 
 | `head bone missing — watch not built`, `lower arm / hand bone missing — watch not built` | Check the avatar's humanoid bone mapping (head, lower arms, hands). |
 | `L/R: index / little finger bones missing — back of the hand assumed …`, `L/R: back of the hand undefined — using up` | Without finger bones, the direction of the back of the hand was estimated. If the watch sits on the side or the inside of the wrist, check the finger bone mapping. |
 | `L/R: index finger bones missing — the laser starts … past the hand` | Without index finger bones, the laser starts in front of the hand. It still works. |
+| The watch is too small / too large | The watch is sized to the forearm (an avatar with short forearms gets a small watch). Raise **Size** under **Placement** in the inspector (up to ×2) or lower it (down to ×0.5). It is baked at build — re-upload the avatar after changing it. |
 | `name tag: no font has "…" — left out of the tag` | No font on this PC can draw those characters in the name, so they were left out of the tag. Use another name or drop those characters. |
 | `the watch is under the armature (…) — put it right under the avatar root …` | The prefab is under a bone. It still builds, but the desktop mark at your feet and the scan's floor float at that bone's height. Drag it to be a direct child of the avatar root. |
 | `… out of range — … used` | A number in the inspector was outside its range (typed by hand or set by a script) and was pulled back to the nearest allowed value. Check that setting. |
@@ -220,7 +225,7 @@ Console warnings are in English. **Last build** in the inspector shows the same 
 | The menu or the date is in the wrong language | Set **Menu language** in the inspector and build again. |
 | In VR it does not open when I look at the wrist / opens too easily | Menu **Settings ▸ Sensitivity: loose** (does not open) or **strict** (opens too easily). To fine-tune, change the angles in the inspector's **Detection**, and turn on **Debug meter** to tune them in VR while watching the bars. If you wear it on the inside of the wrist, turn the palm to your eyes to open it. |
 | It does not open on desktop | Wrist detection does not work on desktop. Turn on **Keep open** in the menu. |
-| The watch face sinks into the sleeve | Select the Pulse Watch object: the Scene view shows the disc's position on the wrist — red from every side means it is inside the sleeve. Raise **Placement ▸ Face height** in the inspector (the disc follows at once). |
+| The watch face sinks into the sleeve | Select the Pulse Watch object: the Scene view shows the disc's position on the wrist — red from every side means it is inside the sleeve. Raise **Placement ▸ Face height** in the inspector (the disc follows at once). If it still sinks, raise **Placement ▸ Show over sleeve** — the watch draws over clothes within that distance in front of it (inside the box the Scene view shows while you move the gauge). Too much and it also draws over a hand passing close by. Re-upload the avatar after changing it. |
 | Pressing a tab does nothing | Make the hand **without** the watch point (index finger only), push the tab in with that fingertip, then let go. An open hand or a fist does not press it. |
 | The laser is on but no mark is placed | Pull the trigger of the hand the laser comes from. A surface has to be within 50 m. The laser turns itself off if you do not fire it for 10 seconds. |
 | Nobody shows on the radar | The radar picks up other people's head contacts; someone has to be within 14 m. On others' screens it is an empty disc by design. |
@@ -239,6 +244,7 @@ Console warnings are in English. **Last build** in the inspector shows the same 
 
 ## Changelog
 
+- **0.1.5** (2026-11-29): **Size** under **Placement** in the inspector (0.5–2, default 1) — multiplies the size fitted to the forearm. The disc, clock, buttons (and where they are pressed), glass and drip grow together; where the watch sits and when it opens stay the same. Baked at build, so others see the same size; no new synced bits, FX layers or menu items. Wider ranges for **Along the forearm** (0.3–1) and **Face height** (0.02–0.4). **Show over sleeve** under **Placement** (×1–×4, default 1) — draws the watch over clothes and hands within that distance in front of it, for when raising the face height still leaves it in the sleeve. The Scene view shows the range as a box on the wrist while you move the gauge; baked at build, so others see the same. Importing over 0.1.4 looks the same (size 1, show over sleeve 1) — change it in the inspector and re-upload the avatar.
 - **0.1.4** (2026-11-18): A **Menu** section in the inspector — put the `Pulse Watch` submenu inside a menu of your choice (**Install to**: an Expression Menu asset, **or MA Menu Item**: a submenu made of objects; or click one in the avatar menu tree). Empty: the main menu, as before. **Last build** shows where it went.
 - **0.1.3** (2026-11-16): A 12-hour clock with AM / PM — **12-hour clock (AM/PM)** under **Time** in the inspector. On, the clock reads `03:24 PM` or `12:05 AM` with a small AM / PM left of the big time (the same in every menu language); the time is a little smaller and the seconds and FPS move over to make room. Baked at build, so others see the same; no new synced bits, FX layers or menu items. Off by default (24-hour): importing over 0.1.2 looks the same — turn it on in the inspector and re-upload the avatar. Also small robustness fixes: the watch now closes properly if a saved sensitivity value is out of range, and the build warns about a broken forearm rig or open / close angles set the wrong way round.
 - **0.1.2** (2026-11-01): Worn on the inside of the wrist, the light drip no longer shows a stray block at the edge of the disc. The drip's two baked pictures each caught part of the other (the plate's date tab in the disc's, the disc's rim in the plate's); now each is shot alone. On your own screen with Session time on, the drip of the seconds gauge no longer runs ahead of the gauge into the session time. Import over 0.1.1 and re-upload the avatar.

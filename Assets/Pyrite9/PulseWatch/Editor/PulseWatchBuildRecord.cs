@@ -23,7 +23,9 @@ namespace Pyrite9.PulseWatch
             public string version;
             public bool built;           // the watch was built (humanoid with arm and head bones)
             public int side;             // PulseWatchSide (the default wrist)
-            public float scale;          // sizes x this (that wrist's forearm vs. the reference)
+            public float scale;          // the forearm's scale s (that wrist's forearm vs. the reference)
+            public float size = 1f;      // D76: the inspector's size k — the watch is scale x size (records from 0.1.4 and before: 1)
+            public float overSleeve = 1f; // D77: the inspector's show over sleeve m — the depth bias is DepthBias x scale x m (older records: 1)
             public int utcOffsetMinutes;
             public bool autoTimeZone;
             public bool daylightSaving;  // a daylight saving rule was baked (D72 — the watch switches by date)

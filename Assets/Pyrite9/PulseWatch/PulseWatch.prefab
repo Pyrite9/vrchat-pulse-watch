@@ -46,10 +46,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   menuLanguage: 0
   side: 0
+  installTo: {fileID: 0}
+  installToItem: {fileID: 0}
   accentColor: {r: 1, g: 0.88, b: 0.05, a: 1}
   waypointColor: {r: 0.3, g: 0.85, b: 1, a: 1}
   alongForearm: 0.88
   wristRadius: 0.09
+  size: 1
+  overSleeve: 1
   faceOpen: 40
   faceClose: 55
   gazeOpen: 45

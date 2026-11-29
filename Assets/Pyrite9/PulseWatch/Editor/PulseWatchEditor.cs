@@ -48,11 +48,17 @@ namespace Pyrite9.PulseWatch
             root.schedule.Execute(Poll).Every(300);
             // the scene view's wrist gizmo (OnSceneGUI) follows a gauge drag at once, not on the 300 ms poll
             string placed = null;
+            float lastOver = float.NaN;
+            bool boxWas = false;
             root.schedule.Execute(() =>
             {
                 if (target == null) return;
-                var k = $"{Pw.alongForearm}|{Pw.wristRadius}|{(int)Pw.side}|{Pw.accentColor}";
-                if (k != placed) { placed = k; SceneView.RepaintAll(); }
+                var k = $"{Pw.alongForearm}|{Pw.wristRadius}|{Pw.size}|{Pw.overSleeve}|{(int)Pw.side}|{Pw.accentColor}";
+                // D77: the show-over-sleeve box is up while its gauge is dragged and ~2 s after the value last changed
+                if (!float.IsNaN(lastOver) && Pw.overSleeve != lastOver) boxUntil = EditorApplication.timeSinceStartup + BoxSeconds;
+                lastOver = Pw.overSleeve;
+                bool box = ShowBox;
+                if (k != placed || box != boxWas) { placed = k; boxWas = box; SceneView.RepaintAll(); }
             }).Every(50);
             System.Action onChange = () => { if (root.panel != null) Build(); };
             PwUpdateCheck.Changed += onChange;
@@ -428,14 +434,47 @@ namespace Pyrite9.PulseWatch
             sec.Add(grid);
             grid.Add(GaugeRow("alongForearm", T(lang, "Along the forearm", "前腕の位置", "팔뚝 위 위치"),
                 "Along Forearm — " + T(lang, "Where the watch sits from the elbow (0) to the wrist joint (1).", "肘（0）から手首の関節（1）までのどこに着けるか。", "팔꿈치(0)에서 손목 관절(1) 사이 어디에 차는지."),
-                0.6f, 1f, float.NaN, () => 0.88f, 0.01f, "0.00"));
+                0.3f, 1f, float.NaN, () => 0.88f, 0.01f, "0.00"));   // D76: ranges as Runtime/PulseWatch.cs [Range] (the build pulls values back to those)
             grid.Add(GaugeRow("wristRadius", T(lang, "Face height", "文字盤の高さ", "시계 면 높이"),
                 "Wrist Radius — " + T(lang, "Height of the watch face above the forearm's axis. Raise it if the face sinks into a thick sleeve.",
                     "前腕の軸から文字盤までの高さ。厚い袖に埋まるなら上げてください。", "팔뚝 축에서 시계 면까지 높이. 두꺼운 소매에 묻히면 올리세요."),
-                0.03f, 0.2f, float.NaN, () => 0.09f, 0.005f, "0.000"));
-            sec.Add(Label(T(lang, "Both are shares of the forearm length, so they fit any avatar size. Double-click a gauge to reset it.",
-                "どちらも前腕の長さに対する割合なので、アバターの大きさによりません。ゲージをダブルクリックで元に戻ります。",
-                "둘 다 팔뚝 길이에 대한 비율이라 아바타 크기와 상관없습니다. 게이지를 더블클릭하면 기본값으로."), "pw-note"));
+                0.02f, 0.4f, float.NaN, () => 0.09f, 0.005f, "0.000"));
+            // D76: k on the size fitted to the forearm — the watch itself (disc, plate, buttons) grows, where it sits does not
+            grid.Add(GaugeRow("size", T(lang, "Size", "大きさ", "크기"),
+                "Size — " + T(lang, "Multiplies the size fitted to the forearm (1 = as fitted): the disc, the clock and the buttons grow or shrink; where the watch sits and when it opens stay the same. Others see the same size.",
+                    "前腕に合わせた大きさに掛けます（1 = 合わせたまま）：円盤・時計・ボタンが大きく・小さくなり、着ける位置と開く角度は変わりません。他の人にも同じ大きさで見えます。",
+                    "팔뚝에 맞춘 크기에 곱합니다(1 = 맞춘 그대로): 원판·시계·버튼이 커지거나 작아지고, 차는 자리와 열리는 각도는 그대로. 남에게도 같은 크기로 보입니다."),
+                0.5f, 2f, 1f, () => 1f, 0.05f, "0.00"));
+            // D77: m on the depth bias (DepthBias x s) — the watch draws over clothes / hands this far in front of it
+            var over = GaugeRow("overSleeve", T(lang, "Show over sleeve", "袖の上に表示", "소매 위로 보이기"),
+                "Show Over Sleeve — " + T(lang, "The watch draws over clothes and hands within this distance in front of it. Raise the face height first; if the watch still sinks into the sleeve, raise this. Too much and it also draws over a hand passing close by.",
+                    "時計の手前この距離までの服・手の上に時計を描きます。まず文字盤の高さで袖の外に出し、それでも埋まるなら上げてください。大きすぎると近くを通る手の上にも描かれます。",
+                    "시계 앞 이 거리 안의 옷·손 위로 시계를 그립니다. 먼저 시계 면 높이로 소매 밖으로 올려 보고, 그래도 묻히면 올리세요. 너무 크면 가까이 지나가는 손 위에도 그려집니다."),
+                1f, 4f, float.NaN, () => 1f, 0.05f, "0.00");
+            // dragging its gauge keeps the scene view's box up (the 50 ms poll above adds ~2 s after the last change)
+            var overGauge = over.Q(className: "pw-gauge");
+            overGauge.RegisterCallback<PointerDownEvent>(_ => { boxDrag = true; SceneView.RepaintAll(); });
+            overGauge.RegisterCallback<PointerUpEvent>(_ => { boxDrag = false; boxUntil = EditorApplication.timeSinceStartup + BoxSeconds; });
+            overGauge.RegisterCallback<PointerCaptureOutEvent>(_ => { if (boxDrag) { boxDrag = false; boxUntil = EditorApplication.timeSinceStartup + BoxSeconds; } });
+            grid.Add(over);
+            var overMm = Label("", "pw-note");
+            void OverMm()
+            {
+                float s = HomeScale();
+                overMm.text = s > 0f
+                    ? T(lang, "Show over sleeve: ", "袖の上に表示：", "소매 위로 보이기: ") + $"{PulseWatchConst.DepthBias * s * Pw.overSleeve * 1000f:0} mm"
+                        + T(lang, " in front of the watch (this avatar's default wrist).", "（時計の手前、このアバターの既定の手首）。", " (시계 앞, 이 아바타의 기본 손목).")
+                    : "";
+            }
+            OverMm();
+            live.Add(OverMm);
+            sec.Add(Label(T(lang, "The first three are shares of the forearm length, so they fit any avatar size. Size multiplies the size fitted to the forearm — others see the same size. Double-click a gauge to reset it.",
+                "上の 3 つは前腕の長さに対する割合なので、アバターの大きさによりません。大きさは前腕に合わせた大きさに掛けます — 他の人にも同じ大きさ。ゲージをダブルクリックで元に戻ります。",
+                "위 세 줄은 팔뚝 길이에 대한 비율이라 아바타 크기와 상관없습니다. 크기는 팔뚝에 맞춘 크기에 곱합니다 — 남에게도 같은 크기. 게이지를 더블클릭하면 기본값으로."), "pw-note"));
+            sec.Add(overMm);
+            sec.Add(Label(T(lang, "Show over sleeve draws the watch over clothes and hands within that distance in front of it. Raise the face height first to bring it out of the sleeve; if it still sinks, raise this. Too much and it also draws over a hand passing close by. While you drag it, and for a moment after a change, the scene view shows the range as a box on the wrist.",
+                "袖の上に表示：時計の手前その距離までの服・手の上に時計を描きます。まず文字盤の高さで袖の外に出し、それでも埋まるなら上げてください。大きすぎると近くを通る手の上にも描かれます。ドラッグ中と値を変えた直後は、シーンビューの手首に範囲の箱が出ます。",
+                "소매 위로 보이기: 시계 앞 그 거리 안의 옷·손 위로 시계를 그립니다. 먼저 시계 면 높이로 소매 밖으로 올려 보고, 그래도 묻히면 올리세요. 너무 크면 가까이 지나가는 손 위에도 그려집니다. 게이지를 드래그하는 동안과 값을 바꾼 직후에는 Scene 뷰 손목에 범위 상자가 보입니다."), "pw-note"));
             sec.Add(Label(T(lang, "Scene view: the radar disc's spot shows on both wrists (the default wrist bright, dotted = inside of the wrist). Red = behind or inside a mesh from that view — if it stays red from every side, the face is sunk in the sleeve: raise the face height.",
                 "シーンビュー：両手首にレーダー円盤の位置が出ます（既定の手首が明るく、点線＝手首の内側）。赤＝その視点でメッシュの奥か中 — どの向きから見ても赤なら袖に埋まっています。文字盤の高さを上げてください。",
                 "Scene 뷰: 두 손목에 레이더 원판 자리가 보입니다(기본 손목이 밝게, 점선 = 손목 안쪽). 빨강 = 그 시점에서 메시 뒤나 안 — 어느 쪽에서 봐도 빨갛다면 소매에 묻힌 것이니 시계 면 높이를 올리세요."), "pw-note"));
@@ -452,6 +491,46 @@ namespace Pyrite9.PulseWatch
 
         void OnEnable() => SceneView.duringSceneGui += DrawWrists;
         void OnDisable() => SceneView.duringSceneGui -= DrawWrists;
+
+        // D77 show-over-sleeve box: up while the gauge is dragged and BoxSeconds after the value last changed
+        const double BoxSeconds = 2.0;
+        double boxUntil;
+        bool boxDrag;
+        bool ShowBox => boxDrag || EditorApplication.timeSinceStartup < boxUntil;
+
+        // the default wrist's forearm scale s (the build's), 0 when the avatar has no humanoid arm there
+        float HomeScale()
+        {
+            var desc = Pw.GetComponentInParent<VRCAvatarDescriptor>(true);
+            var anim = desc != null ? desc.GetComponent<Animator>() : null;
+            if (anim == null || !anim.isHuman) return 0f;
+            return Wrist(anim, desc.transform, Pw, Pw.side == PulseWatchSide.Left, out var f) ? f.s : 0f;
+        }
+
+        // a box around the disc grown by the bias: half width discR + bias across the face, +-bias along its normal (what lies
+        // inside is drawn under the watch — near enough, the shader pulls toward the camera, not along the normal). Always on top
+        static void DrawBiasBox(Vector3 centre, Vector3 normal, Vector3 along, float half, float depth, Color c, bool dotted)
+        {
+            var across = Vector3.Cross(normal, along).normalized;
+            var corners = new Vector3[8];
+            for (int i = 0; i < 8; i++)
+                corners[i] = centre + along * half * ((i & 1) == 0 ? -1f : 1f) + across * half * ((i & 2) == 0 ? -1f : 1f) + normal * depth * ((i & 4) == 0 ? -1f : 1f);
+            // faint faces — six of them overlap on every pixel (front and back) and blend in linear space, so each is very thin
+            // (0.05 each came out about a quarter cover, T4 of 10-134)
+            int[][] faces = { new[] { 0, 1, 3, 2 }, new[] { 4, 5, 7, 6 }, new[] { 0, 1, 5, 4 }, new[] { 2, 3, 7, 6 }, new[] { 0, 2, 6, 4 }, new[] { 1, 3, 7, 5 } };
+            foreach (var fc in faces)
+                Handles.DrawSolidRectangleWithOutline(new[] { corners[fc[0]], corners[fc[1]], corners[fc[2]], corners[fc[3]] },
+                    new Color(c.r, c.g, c.b, dotted ? 0.006f : 0.012f), Color.clear);
+            Handles.color = c;
+            for (int i = 0; i < 8; i++)
+                for (int b = 1; b < 8; b <<= 1)
+                {
+                    int j = i | b;
+                    if (j == i) continue;
+                    if (dotted) Handles.DrawDottedLine(corners[i], corners[j], 3f);
+                    else Handles.DrawLine(corners[i], corners[j], 1.5f);
+                }
+        }
 
         struct WristFrame { public Vector3 elbow, wrist, pivot, dorsal, seat, seatIn; public float radius, s; }
 
@@ -500,9 +579,10 @@ namespace Pyrite9.PulseWatch
                 if (!Wrist(anim, desc.transform, Pw, left, out var f)) continue;
                 bool home = left == (Pw.side == PulseWatchSide.Left);
                 float a = home ? 1f : 0.4f;
-                float discR = PulseWatchConst.DiscSize * 0.5f * f.s;
-                var disc = f.seat + f.dorsal * PulseWatchConst.DiscLift * f.s;
-                var discIn = f.seatIn - f.dorsal * PulseWatchConst.DiscLift * f.s;
+                float v = f.s * Mathf.Clamp(Pw.size, 0.5f, 2f);   // D76: the watch is s x size (the build's v), where it sits is s
+                float discR = PulseWatchConst.DiscSize * 0.5f * v;
+                var disc = f.seat + f.dorsal * PulseWatchConst.DiscLift * v;
+                var discIn = f.seatIn - f.dorsal * PulseWatchConst.DiscLift * v;
 
                 // axis and stick: always on top, faint (they run inside the arm)
                 Handles.zTest = CompareFunction.Always;
@@ -541,6 +621,19 @@ namespace Pyrite9.PulseWatch
                     Handles.color = accent;
                     Handles.Label(disc + f.dorsal * discR * 0.5f,
                         $"Pulse Watch {(left ? "L" : "R")} · {T(lang < 0 ? (int)Pw.menuLanguage : lang, "face", "文字盤", "시계 면")} {f.radius * 1000f:0} mm");
+                    // D77: the show-over-sleeve range while its gauge is being set — on the back of the wrist and (dotted) the inside.
+                    // bias = DepthBias x s x m: the forearm's s, not the size k (the build's)
+                    if (ShowBox)
+                    {
+                        float m = Mathf.Clamp(Pw.overSleeve, 1f, 4f);
+                        float bias = PulseWatchConst.DepthBias * f.s * m;
+                        var along = (f.wrist - f.elbow).normalized;
+                        DrawBiasBox(disc, f.dorsal, along, discR + bias, bias, accent, false);
+                        DrawBiasBox(discIn, f.dorsal, along, discR + bias, bias, new Color(accent.r, accent.g, accent.b, 0.7f), true);
+                        Handles.color = accent;
+                        Handles.Label(disc + f.dorsal * (bias + discR * 0.15f),
+                            $"{T(lang < 0 ? (int)Pw.menuLanguage : lang, "Show over sleeve", "袖の上に表示", "소매 위로 보이기")} ×{m:0.0} · {bias * 1000f:0} mm");
+                    }
                 }
             }
             Handles.zTest = oldZ;
@@ -843,9 +936,19 @@ namespace Pyrite9.PulseWatch
                 {
                     grid.Add(Fact(T(lang, "Wrist", "手首", "손목"),
                         rec.side == (int)PulseWatchSide.Right ? T(lang, "Right", "右手", "오른손") : T(lang, "Left", "左手", "왼손"), null));
-                    bool far = rec.scale < 0.4f || rec.scale > 2f;   // the watch scales with the forearm; only an odd rig is worth a look
+                    // D76: forearm s x size k = the watch's v; gold on v (an odd rig or an odd size is worth a look). Records from
+                    // 0.1.4 and before have no size (1)
+                    float k = rec.size > 0f ? rec.size : 1f, v = rec.scale * k;
+                    bool far = v < 0.4f || v > 2f;
+                    string size = "×" + rec.scale.ToString("0.00")
+                        + (Mathf.Abs(k - 1f) > 0.001f ? " · " + T(lang, "size", "大きさ", "크기") + " ×" + k.ToString("0.00") + " → ×" + v.ToString("0.00") : "");
                     grid.Add(Fact(T(lang, "Size", "大きさ", "크기"),
-                        "×" + rec.scale.ToString("0.00") + (far ? T(lang, " — far from the reference forearm", " — 基準の前腕から遠い", " — 기준 팔뚝과 멂") : ""), far ? "pw-fact__value--gold" : null));
+                        size + (far ? T(lang, " — far from the reference size", " — 基準の大きさから遠い", " — 기준 크기와 멂") : ""), far ? "pw-fact__value--gold" : null));
+                    // D77: only when raised (records from before it have 1)
+                    float m = rec.overSleeve > 0f ? rec.overSleeve : 1f;
+                    if (Mathf.Abs(m - 1f) > 0.001f)
+                        grid.Add(Fact(T(lang, "Over sleeve", "袖の上", "소매 위"),
+                            "×" + m.ToString("0.0") + " (" + (PulseWatchConst.DepthBias * rec.scale * m * 1000f).ToString("0") + " mm)", null));
                     grid.Add(Fact(T(lang, "Clock", "時計", "시계"),
                         Utc(rec.utcOffsetMinutes) + (rec.autoTimeZone ? T(lang, " (this PC)", "（この PC）", " (이 PC)") : "")
                         + (rec.daylightSaving ? T(lang, " + daylight saving", " + 夏時間", " + 서머타임") : "")
