@@ -34,14 +34,15 @@
 //   Features switched off in the settings (radar, scan, waypoint, flashlight, voiceRing, fps, coordinates, compass,
 //   sessionTime, frost, drip, debugMeter — D32)
 //   are left out entirely: no objects, contacts, layers, parameters or menu items
-//   Log: Logs/Pyrite9_PulseWatch_build.txt when the project has a Logs folder.
+//   Log: Logs/Pyrite9_PulseWatch_build.txt (the Kit's KitBuildLog — makes the Logs folder since 0.1.6). Record: the Kit's
+//   KitBuildRecord<PwBuildEntry>. Menu placement and the check after MA: the Kit's KitMenuBuild (Resolve + Place, CheckMenu).
 #if UNITY_EDITOR
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text;
 using nadena.dev.modular_avatar.core;
 using nadena.dev.ndmf;
+using Pyrite9.PulseWatch.Kit;
 using UnityEditor;
 using UnityEngine;
 using VRC.Dynamics;
@@ -87,7 +88,7 @@ namespace Pyrite9.PulseWatch
             var watches = all.Where(w => SwitchedOn(w.transform, ctx.AvatarRootTransform)).ToArray();
             if (all.Length > watches.Length) log.AppendLine($"{all.Length - watches.Length} switched-off Pulse Watch(es) — left out");
             if (watches.Length > 1) log.AppendLine($"WARN {watches.Length} Pulse Watches on one avatar — only the first is built");
-            var rec = new PwBuildRecord.Entry { avatar = ctx.AvatarRootObject.name, time = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), version = Version };
+            var rec = new PwBuildEntry { avatar = ctx.AvatarRootObject.name, time = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), version = Version };
             // everything the build makes goes under the watch's own object — remember what was there, to undo a half build
             var target = watches.Length > 0 ? watches[0].transform : null;
             var hadKids = target == null ? null : new HashSet<Transform>(target.Cast<Transform>());
@@ -115,8 +116,8 @@ namespace Pyrite9.PulseWatch
             var ms = ctx.GetState<MenuState>();
             ms.built = rec.built;
             ms.target = rec.installTo ?? "";
-            WriteLog(log.ToString());
-            // inspector 'Last build' (PwBuildRecord): WARN lines without the tag, and the first line of an exception
+            KitBuildLog.Write(log.ToString(), LogLimit);
+            // inspector 'Last build' (KitBuildRecord): WARN lines without the tag, and the first line of an exception
             if (watches.Length > 0)
             {
                 foreach (var line in log.ToString().Split('\n').Select(l => l.TrimEnd('\r')))
@@ -124,24 +125,10 @@ namespace Pyrite9.PulseWatch
                     if (line.StartsWith("WARN ")) rec.warnings.Add(line.Substring(5));
                     else if (line.StartsWith("EXCEPTION ")) rec.warnings.Add("Build error: " + line.Substring(10));
                 }
-                PwBuildRecord.Put(rec);
+                KitBuildRecord<PwBuildEntry>.Put(rec);
             }
             foreach (var line in log.ToString().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("WARN")))
                 Debug.LogWarning("[Pyrite9 Pulse Watch] " + line);
-        }
-
-        static void WriteLog(string text)
-        {
-            try
-            {
-                if (Directory.Exists("Logs"))
-                {
-                    // past LogLimit the log starts over; the previous one stays as .old (one generation)
-                    if (File.Exists(LogPath) && new FileInfo(LogPath).Length > LogLimit) { File.Copy(LogPath, LogPath + ".old", true); File.WriteAllText(LogPath, ""); }
-                    File.AppendAllText(LogPath, text);
-                }
-            }
-            catch (IOException e) { Debug.LogWarning("[Pyrite9 Pulse Watch] build log not written: " + e.Message); }
         }
 
         /// <summary>
@@ -154,49 +141,22 @@ namespace Pyrite9.PulseWatch
             if (!ms.built) return;
             var desc = ctx.AvatarRootObject.GetComponent<VRCAvatarDescriptor>();
             if (desc == null) return;
-            var paths = FindWatchMenu(desc.expressionsMenu);
             var log = new StringBuilder();
-            string where = ms.target.Length == 0 ? "the root" : ms.target;
-            if (paths.Count == 0)
-                log.AppendLine("WARN the 'Pulse Watch' submenu is not in the built Expression Menu" + (ms.target.Length == 0 ? "" : $" — Install to ({where}) is not a menu of this avatar"));
-            else
-            {
-                log.AppendLine($"menu (built): '{paths[0]}' (install to {where})");
-                if (paths.Count > 1) log.AppendLine($"WARN the 'Pulse Watch' submenu is in the built Expression Menu {paths.Count} times ({string.Join(", ", paths)})");
-            }
-            WriteLog(log.ToString());
+            var paths = KitMenuBuild.CheckMenu(desc.expressionsMenu, KitMenuBuild.ControlsParameter(Manual), ms.target, "the 'Pulse Watch' submenu", log);
+            KitBuildLog.Write(log.ToString(), LogLimit);
             var warns = log.ToString().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("WARN ")).ToList();
             foreach (var w in warns) Debug.LogWarning("[Pyrite9 Pulse Watch] " + w);
-            var rec = PwBuildRecord.Get(ctx.AvatarRootObject.name);
+            var rec = KitBuildRecord<PwBuildEntry>.Get(ctx.AvatarRootObject.name);
             if (rec == null) return;
             rec.menuChecked = true;
             rec.menuPath = paths.Count > 0 ? paths[0] : "";
             rec.warnings.AddRange(warns.Select(w => w.Substring(5)));
-            PwBuildRecord.Put(rec);
+            KitBuildRecord<PwBuildEntry>.Put(rec);
         }
 
-        // every place in the menu tree holding the watch's submenu (the one with Keep open), as a path of control names — a menu
-        // reached from two places counts twice (the radial menu shows it in both); only a menu inside itself (a loop) is cut
-        internal static List<string> FindWatchMenu(VRCExpressionsMenu root)
-        {
-            var found = new List<string>();
-            var path = new HashSet<VRCExpressionsMenu>();
-            int budget = 20000;   // menus shared many times over could branch out — stop well before that matters
-            void Walk(VRCExpressionsMenu m, string at)
-            {
-                if (m == null || m.controls == null || found.Count > 16 || --budget < 0 || !path.Add(m)) return;
-                foreach (var c in m.controls)
-                {
-                    if (c == null || c.type != VRCExpressionsMenu.Control.ControlType.SubMenu || c.subMenu == null) continue;
-                    var p = at.Length == 0 ? c.name : at + "/" + c.name;
-                    if (c.subMenu.controls != null && c.subMenu.controls.Any(k => k != null && k.parameter != null && k.parameter.name == Manual)) found.Add(p);
-                    else Walk(c.subMenu, p);
-                }
-                path.Remove(m);
-            }
-            Walk(root, "");
-            return found;
-        }
+        // every place in the menu tree holding the watch's submenu (the one with Keep open — the Manual parameter), as a path of
+        // control names (the Kit's KitMenuBuild.FindMenu)
+        internal static List<string> FindWatchMenu(VRCExpressionsMenu root) => KitMenuBuild.FindMenu(root, KitMenuBuild.ControlsParameter(Manual));
 
         // D72: the zone's daylight saving rule in force today, for the shader to switch by date (PulseWatchTime.cginc PwDst): each
         // transition as (month, week 1-5 with 5 = last or 0 = a fixed date, day of week with 0 = Sunday or the fixed day, minutes into
@@ -250,7 +210,7 @@ namespace Pyrite9.PulseWatch
         static float overSleeve = 1f;
         static Color Opaque(Color c) { c.a = 1f; return c; }
 
-        static void BuildOne(BuildContext ctx, PulseWatch pw, StringBuilder log, PwBuildRecord.Entry rec, List<GameObject> outside)
+        static void BuildOne(BuildContext ctx, PulseWatch pw, StringBuilder log, PwBuildEntry rec, List<GameObject> outside)
         {
             var avatar = ctx.AvatarRootTransform;
             var root = pw.transform;
@@ -1565,56 +1525,15 @@ namespace Pyrite9.PulseWatch
             return where;
         }
 
-        // MA's Menu Install Target is internal (MA 1.18): found by name — null if a later MA renames it
-        static readonly System.Type InstallTargetType = typeof(ModularAvatarMenuInstaller).Assembly.GetType("nadena.dev.modular_avatar.core.ModularAvatarMenuInstallTarget");
-
         /// <summary>
         /// D75: where the submenu goes — an MA Menu Item submenu (installToItem) first, then a menu asset (installTo), else the root.
-        /// Into a Menu Item: an MA Menu Install Target pointing at the installer, as a direct child of that item — a Children submenu
-        /// reads only its direct children, and MA takes an installer that has an install target out of the root. Without that
-        /// component the submenu object itself moves under the item (its installer removed), which MA reads the same way
+        /// The Kit's KitMenuBuild since 0.1.6: Resolve (+ IsMissing — a picked item whose object is gone, e.g. EditorOnly, is a
+        /// warning, no longer a quiet fall back) and Place (into a Menu Item: an MA Menu Install Target named 'Pulse Watch' as its
+        /// last child; into a Menu Asset-sourced item: that asset)
         /// </summary>
         static string PlaceMenu(PulseWatch pw, Transform avatar, Transform menu, ModularAvatarMenuInstaller installer, List<GameObject> outside, StringBuilder log)
-        {
-            var item = pw.installToItem as ModularAvatarMenuItem;   // a Component field (no MA reference in the runtime assembly)
-            if (pw.installToItem != null && item == null)
-                log.AppendLine($"WARN Install to ('{pw.installToItem.name}') is not an MA Menu Item — " + (pw.installTo != null ? $"the menu '{pw.installTo.name}' used" : "the root used"));
-            if (item != null)
-            {
-                // a Children submenu reads the children of its own object, or of 'other object' when that is set — that object
-                // has to be in the avatar too: outside it (Build & Test's copy still points at the scene) the target would be
-                // made in the user's scene
-                var under = item.menuSource_otherObjectChildren != null ? item.menuSource_otherObjectChildren.transform : item.transform;
-                string bad = !item.transform.IsChildOf(avatar) ? "is not in this avatar"
-                    : item.transform.IsChildOf(pw.transform) ? "is inside the watch"
-                    : item.Control == null || item.Control.type != VRCExpressionsMenu.Control.ControlType.SubMenu || item.MenuSource != SubmenuSource.Children
-                        ? "is not a submenu with Submenu Source: Children"
-                    : !under.IsChildOf(avatar) || under.IsChildOf(pw.transform) ? $"reads the children of '{under.name}', which is not in this avatar (or is inside the watch)" : null;
-                if (bad == null)
-                {
-                    if (pw.installTo != null) log.AppendLine($"WARN both Install to menus are set ('{pw.installTo.name}' and the MA Menu Item '{item.name}') — the MA Menu Item is used");
-                    var field = InstallTargetType?.GetField("installer");
-                    if (field != null)
-                    {
-                        var go = new GameObject("Pulse Watch");
-                        go.transform.SetParent(under, false);
-                        outside.Add(go);
-                        field.SetValue(go.AddComponent(InstallTargetType), installer);
-                    }
-                    else
-                    {
-                        Object.DestroyImmediate(installer);
-                        menu.SetParent(under, false);
-                        outside.Add(menu.gameObject);
-                    }
-                    return $"MA Menu Item '{item.name}'";
-                }
-                log.AppendLine($"WARN the MA Menu Item '{item.name}' set as Install to {bad} — " + (pw.installTo != null ? $"the menu '{pw.installTo.name}' used" : "the root used"));
-            }
-            if (pw.installTo == null) return "";
-            installer.installTargetMenu = pw.installTo;   // outside the avatar's menu tree MA leaves it out quietly — CheckMenu says so
-            return $"menu '{pw.installTo.name}'";
-        }
+            => KitMenuBuild.Place(KitMenuBuild.Resolve(avatar, pw.transform, pw.installTo, pw.installToItem, KitMenuBuild.IsMissing(pw, "installToItem")),
+                menu, installer, "Pulse Watch", outside, log);
     }
 }
 #endif

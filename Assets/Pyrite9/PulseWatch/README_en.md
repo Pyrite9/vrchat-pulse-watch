@@ -1,6 +1,6 @@
 # Pyrite9 Pulse Watch
 
-Version 0.1.5 (2026-11-29)
+Version 0.1.6 (2026-12-06)
 
 A pop-up wristwatch gimmick for VRChat avatars. Drop the prefab into a humanoid avatar and it fits the watch to that avatar's forearm when you build.
 Turn your wrist to your eyes as if checking the time and a hologram opens over the watch — your local time, a radar of the people around you, a scan wave, and waypoint and flashlight buttons you press with a finger. Move the wrist away and it folds up.
@@ -24,15 +24,16 @@ Turn your wrist to your eyes as if checking the time and a hologram opens over t
 
 ## Requirements
 
-- Unity 2022.3 (VRChat)
-- VRChat SDK – Avatars 3.10 or later
-- Modular Avatar
-- NDMF (Non-Destructive Modular Framework)
+| Package | Minimum | Tested |
+|---|---|---|
+| Unity | 2022.3 | 2022.3.22f1 |
+| VRChat SDK – Avatars | 3.10.5 | 3.10.5 |
+| Modular Avatar | 1.17.1 | 1.17.1 · 1.18.7 |
+| NDMF (Non-Destructive Modular Framework) | 1.13.1 | 1.13.1 · 1.14.8 |
+
+The minimum is the oldest version actually tested. Older versions and preview versions (alpha / beta) are not tested.
 
 lilToon is not needed (the watch uses its own shaders).
-
-Tested with: Unity 2022.3.22f1, VRChat SDK Avatars 3.10.5, Modular Avatar 1.18.7, NDMF 1.14.8.
-Older versions and preview versions (alpha / beta) have not been tested.
 
 - **PC only.** If you also upload an Android / Quest version of the same avatar, delete or switch off the `PulseWatch` object before building for Android.
 - With every feature on, the watch adds 2 lights (flashlight and depth light) to your avatar, and the scan wave and the waypoint laser make its Bounds much larger. Leave out any feature you do not need under **Include** (see "Who sees what — and what it costs" and "Performance").
@@ -165,8 +166,7 @@ Names as they appear in the inspector with Menu language set to English. Double-
 | | Wrist | Left (default) / Right — the wrist the watch is on at first. Menu **Settings ▸ Wear on right wrist** switches it while playing (saved) |
 | | Accent colour | The hologram's accent (hands, gauges, highlights) and the scan wave. Default yellow #FFE00D; **Default** resets it |
 | | Waypoint colour | The waypoint's laser, mark, name tag and reticle, its arrow on the disc and the waypoint button. Default sky blue #4CD9FF. The hologram is light on dark glass, so **dark colours show dim** (the inspector warns) |
-| Menu | Install to | The menu the `Pulse Watch` submenu goes in (an Expression Menu asset). Empty: the main menu (root). Only a menu in this avatar's menu — otherwise the inspector warns |
-| | or MA Menu Item | For a submenu made of objects with no menu asset (MA Menu Item, Submenu Source: Children). Used first when both are set |
+| Menu | Install to | The menu the `Pulse Watch` submenu goes in: an Expression Menu asset, or — picked in the tree below — an MA Menu Item submenu (a menu made of objects; it shows in this field instead). Empty: the main menu (root). Only a menu in this avatar's menu — otherwise the inspector warns |
 | | Avatar menu | This avatar's menu as a tree — click a menu to install there. Where it really went shows under **Last build** > **Menu** |
 | Include | Radar | People within 14 m — 120 Local Only contacts |
 | | Scan | Wave on opening — 1 FX layer |
@@ -244,6 +244,7 @@ Console warnings are in English. **Last build** in the inspector shows the same 
 
 ## Changelog
 
+- **0.1.6** (2026-12-06): **Install to** under **Menu** is one row — it shows the menu asset, or the MA Menu Item picked in the avatar menu tree. An MA Menu Item whose submenu comes from a menu asset (Submenu Source: Menu Asset) now takes the `Pulse Watch` submenu into that asset instead of the main menu. A picked MA Menu Item that is gone (deleted, or under an EditorOnly object) is now a warning in the inspector and in **Last build** (the build uses the root, as before). The inspector's shared parts moved to Pyrite9's common editor code (`Editor/Kit/`); settings, the last build record and the new version check carry over. Watch, menu, parameters and FX are unchanged — no need to re-upload unless you use the menu cases above. Importing over 0.1.5 is fine. Requirements are now a table, with each minimum set to the oldest version actually tested (VRChat SDK 3.10.5, Modular Avatar 1.17.1, NDMF 1.13.1).
 - **0.1.5** (2026-11-29): **Size** under **Placement** in the inspector (0.5–2, default 1) — multiplies the size fitted to the forearm. The disc, clock, buttons (and where they are pressed), glass and drip grow together; where the watch sits and when it opens stay the same. Baked at build, so others see the same size; no new synced bits, FX layers or menu items. Wider ranges for **Along the forearm** (0.3–1) and **Face height** (0.02–0.4). **Show over sleeve** under **Placement** (×1–×4, default 1) — draws the watch over clothes and hands within that distance in front of it, for when raising the face height still leaves it in the sleeve. The Scene view shows the range as a box on the wrist while you move the gauge; baked at build, so others see the same. Importing over 0.1.4 looks the same (size 1, show over sleeve 1) — change it in the inspector and re-upload the avatar.
 - **0.1.4** (2026-11-18): A **Menu** section in the inspector — put the `Pulse Watch` submenu inside a menu of your choice (**Install to**: an Expression Menu asset, **or MA Menu Item**: a submenu made of objects; or click one in the avatar menu tree). Empty: the main menu, as before. **Last build** shows where it went.
 - **0.1.3** (2026-11-16): A 12-hour clock with AM / PM — **12-hour clock (AM/PM)** under **Time** in the inspector. On, the clock reads `03:24 PM` or `12:05 AM` with a small AM / PM left of the big time (the same in every menu language); the time is a little smaller and the seconds and FPS move over to make room. Baked at build, so others see the same; no new synced bits, FX layers or menu items. Off by default (24-hour): importing over 0.1.2 looks the same — turn it on in the inspector and re-upload the avatar. Also small robustness fixes: the watch now closes properly if a saved sensitivity value is out of range, and the build warns about a broken forearm rig or open / close angles set the wrong way round.

@@ -6,8 +6,8 @@ namespace Pyrite9.PulseWatch
 {
     static class PulseWatchConst
     {
-        public const string Version = "0.1.5";
-        public const string LogPath = "Logs/Pyrite9_PulseWatch_build.txt";
+        public const string Version = "0.1.6";
+        // the build log is the Kit's KitBuildLog (Logs/Pyrite9_PulseWatch_build.txt, since 0.1.6)
         public const long LogLimit = 512 * 1024;   // bytes; past this the build log starts over, the previous one kept as .old
         public const string ShaderName = "Pyrite9/PulseWatch/Proto";
         public const string ScanShaderName = "Pyrite9/PulseWatch/Scan";

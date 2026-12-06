@@ -1,16 +1,19 @@
-// Pyrite9 Pulse Watch — PulseWatch inspector (UI Toolkit, design 'Assay' — _common/inspector-assay.md, copied from Drink Can's DrinkCanEditor)
-//   about + features (fold) · 01 basics (menu language, wrist) · 02 menu (where the submenu goes, D75 — PulseWatchEditor.Menu.cs)
-//   · 03 include (feature switches, D32 — off = left out of the build)
+// Pyrite9 Pulse Watch — PulseWatch inspector (UI Toolkit, design 'Assay' — _common/inspector-assay.md), on the Kit's KitInspector
+//   since 0.1.6 (Editor/Kit/, stamped from the Kit project — header, version box, about, LAST BUILD frame, CHANGELOG, the shared
+//   controls, the 300 ms poll, the new version check and the Kit's USS live there; Kit/MenuInstall draws 02 menu).
+//   about + features (fold) · 01 basics (menu language, wrist, colours) · 02 menu (where the submenu goes, D75 —
+//   PulseWatchEditor.Menu.cs) · 03 include (feature switches, D32 — off = left out of the build)
 //   · 04 placement (gauges) · 05 detection (open / close angles, dwell, debug meter) · 06 time (this PC's zone or a fixed offset)
-//   · 07 last build (PwBuildRecord) · 08 changelog (fold — this version's line, read from the README '변경 기록 / Changelog / 更新履歴'
-//   section). Fold state in EditorPrefs (Pyrite9PW.). Text follows the menu language. Tooltips start with the English name the README uses.
-//   Style: PulseWatchInspector.uss next to this script — without it everything still works (Unity's default look).
+//   · 07 last build (KitBuildRecord<PwBuildEntry>) · 08 changelog (fold — this version's line, read from the README '변경 기록 /
+//   Changelog / 更新履歴' section). Fold state in EditorPrefs (Pyrite9PW.). Text follows the menu language. Tooltips start with the
+//   English name the README uses.
+//   Style: Kit/Core/KitInspector.uss (+ Kit/MenuInstall/KitMenuInstall.uss), then PulseWatchInspector.uss next to this script —
+//   without them everything still works (Unity's default look).
 //   Button groups, gauges, checks and the rows that show or hide with a setting refresh in place every 300 ms (rebuilding would
 //   drop a gauge drag); only the menu language and a new build record rebuild.
 #if UNITY_EDITOR
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
+using Pyrite9.PulseWatch.Kit;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
@@ -21,36 +24,32 @@ using VRC.SDK3.Avatars.Components;
 namespace Pyrite9.PulseWatch
 {
     [CustomEditor(typeof(PulseWatch))]
-    public partial class PulseWatchEditor : Editor
+    public partial class PulseWatchEditor : KitInspector
     {
-        static readonly Color Gold = new Color32(0xE2, 0xCE, 0x74, 0xFF);
-
-        VisualElement root;
-        int lang = -1;
-        string key;
-        int secNo;
-        readonly List<System.Action> live = new List<System.Action>();
-        string Num() => (++secNo).ToString("00");
-
-        // ---------------------------------------------------------------- text (English / Japanese / Korean = PulseWatchMenuLanguage order)
-        static string T(int l, string en, string jp, string ko) => l == 1 ? jp : l == 2 ? ko : en;
-
         PulseWatch Pw => (PulseWatch)target;
+
+        protected override int Lang => (int)Pw.menuLanguage;
+
+        protected override string StyleSheetName => "PulseWatchInspector.uss";
+
+        protected override IEnumerable<VisualElement> Sections()
+        {
+            yield return BasicSection();
+            yield return MenuSection();
+            yield return IncludeSection();
+            yield return PlacementSection();
+            yield return DetectionSection();
+            yield return TimeSection();
+        }
 
         public override VisualElement CreateInspectorGUI()
         {
-            root = new VisualElement();
-            root.AddToClassList("pw-root");
-            var dir = EditorDir();
-            var uss = dir != null ? AssetDatabase.LoadAssetAtPath<StyleSheet>(dir + "/PulseWatchInspector.uss") : null;
-            if (uss != null) root.styleSheets.Add(uss);
-            Build();
-            root.schedule.Execute(Poll).Every(300);
-            // the scene view's wrist gizmo (OnSceneGUI) follows a gauge drag at once, not on the 300 ms poll
+            var r = base.CreateInspectorGUI();
+            // the scene view's wrist gizmo (DrawWrists) follows a gauge drag at once, not on the 300 ms poll
             string placed = null;
             float lastOver = float.NaN;
             bool boxWas = false;
-            root.schedule.Execute(() =>
+            r.schedule.Execute(() =>
             {
                 if (target == null) return;
                 var k = $"{Pw.alongForearm}|{Pw.wristRadius}|{Pw.size}|{Pw.overSleeve}|{(int)Pw.side}|{Pw.accentColor}";
@@ -60,105 +59,12 @@ namespace Pyrite9.PulseWatch
                 bool box = ShowBox;
                 if (k != placed || box != boxWas) { placed = k; boxWas = box; SceneView.RepaintAll(); }
             }).Every(50);
-            System.Action onChange = () => { if (root.panel != null) Build(); };
-            PwUpdateCheck.Changed += onChange;
-            root.RegisterCallback<DetachFromPanelEvent>(_ => PwUpdateCheck.Changed -= onChange);
-            PwUpdateCheck.CheckIfDue();
-            return root;
+            return r;
         }
 
-        // rebuild only for what changes the layout; everything else refreshes in place
-        string Key() => $"{(int)Pw.menuLanguage}|{PwBuildRecord.Stamp()}";
-
-        void Poll()
-        {
-            if (target == null) return;
-            serializedObject.UpdateIfRequiredOrScript();
-            if (Key() != key) { Build(); return; }
-            foreach (var a in live) a();
-        }
-
-        void Build()
-        {
-            serializedObject.Update();
-            lang = (int)Pw.menuLanguage;
-            key = Key();
-            secNo = 0;
-            live.Clear();
-            root.Clear();
-            root.Add(Header());
-            var body = new VisualElement(); body.AddToClassList("pw-body");
-            root.Add(body);
-            body.Add(AboutSection());
-            body.Add(Divider());
-            body.Add(BasicSection());
-            body.Add(Divider());
-            body.Add(MenuSection());
-            body.Add(Divider());
-            body.Add(IncludeSection());
-            body.Add(Divider());
-            body.Add(PlacementSection());
-            body.Add(Divider());
-            body.Add(DetectionSection());
-            body.Add(Divider());
-            body.Add(TimeSection());
-            body.Add(Divider());
-            body.Add(BuildSection());
-            body.Add(Divider());
-            body.Add(ChangelogSection());
-            root.Bind(serializedObject);
-            foreach (var a in live) a();
-        }
-
-        // ---------------------------------------------------------------- header
-        VisualElement Header()
-        {
-            var h = new VisualElement(); h.AddToClassList("pw-header");
-            var left = new VisualElement(); left.AddToClassList("pw-header__left");
-            var glyph = new VisualElement(); glyph.AddToClassList("pw-glyph");
-            glyph.generateVisualContent += DrawGlyph;
-            left.Add(glyph);
-            var titles = new VisualElement(); titles.AddToClassList("pw-header__titles");
-            titles.Add(Label("PYRITE9", "pw-kicker"));
-            titles.Add(Label("Pulse Watch", "pw-title"));
-            left.Add(titles);
-            h.Add(left);
-            h.Add(VersionBox());
-            return h;
-        }
-
-        // version + new version check (PwUpdateCheck): click the version to check again, click the new-version line for the release page.
-        // Until the public mirror has a Release (PwUpdateCheck.Enabled) only the version shows
-        VisualElement VersionBox()
-        {
-            var box = new VisualElement(); box.AddToClassList("pw-versionbox");
-            var ver = Label("v" + PulseWatchConst.Version, "pw-version");
-            if (PwUpdateCheck.Enabled)
-            {
-                ver.tooltip = T(lang, "Click to check for updates", "クリックで更新を確認", "누르면 새 버전 확인");
-                ver.RegisterCallback<ClickEvent>(_ => PwUpdateCheck.Check());
-            }
-            box.Add(ver);
-            Label st;
-            switch (PwUpdateCheck.Current)
-            {
-                case PwUpdateCheck.State.Checking: st = Label(T(lang, "checking…", "確認中…", "확인 중…"), "pw-update"); break;
-                case PwUpdateCheck.State.Latest: st = Label(T(lang, "up to date", "最新", "최신"), "pw-update"); break;
-                case PwUpdateCheck.State.Failed: st = Label(T(lang, "couldn't check", "確認できません", "확인 못 함"), "pw-update"); break;
-                case PwUpdateCheck.State.Newer:
-                    st = Label(T(lang, PwUpdateCheck.LatestTag + " available", PwUpdateCheck.LatestTag + " があります", PwUpdateCheck.LatestTag + " 있음"), "pw-update");
-                    st.AddToClassList("pw-update--new");
-                    st.tooltip = PwUpdateCheck.LatestUrl;
-                    st.RegisterCallback<ClickEvent>(_ => Application.OpenURL(PwUpdateCheck.LatestUrl));
-                    break;
-                default: st = null; break;
-            }
-            if (st != null) box.Add(st);
-            return box;
-        }
-
+        // ---------------------------------------------------------------- header glyph, features, intro (the Kit draws them)
         // watch from the front (34x34): strap ends top and bottom, the case with a crown, two hands, and a radar sweep arc inside
-        static void DrawGlyph(MeshGenerationContext mgc)
+        protected override void DrawGlyph(MeshGenerationContext mgc)
         {
             var p = mgc.painter2D;
             p.strokeColor = Gold;
@@ -192,7 +98,7 @@ namespace Pyrite9.PulseWatch
 
         // ---------------------------------------------------------------- about + features
         // short inspector text (the README 'Features' section is longer). Change both together.
-        static readonly string[][] Features =
+        static readonly string[][] FeatureList =
         {
             new[] { "Turn your wrist to your eyes and a hologram opens over the watch — clock, date and radar",
                     "手首を目に向けると時計の上にホログラムが開く — 時刻・日付・レーダー",
@@ -226,54 +132,11 @@ namespace Pyrite9.PulseWatch
                     "빌드 때 아바타 팔뚝에 맞춤. 기능마다 뺄 수 있음" },
         };
 
-        VisualElement AboutSection()
-        {
-            var sec = new VisualElement(); sec.AddToClassList("pw-section");
-            sec.Add(Label(T(lang, "Drop it into a humanoid avatar — it fits itself to that avatar's wrist when you build. Your scene is not changed.",
-                "ヒューマノイドのアバターに入れるだけで、ビルド時にそのアバターの手首に合わせます。シーンは変わりません。",
-                "휴머노이드 아바타에 넣기만 하면 빌드할 때 그 아바타의 손목에 맞춰집니다. 씬은 바뀌지 않습니다."), "pw-intro"));
-            var list = new VisualElement(); list.AddToClassList("pw-features");
-            foreach (var f in Features)
-            {
-                var row = new VisualElement(); row.AddToClassList("pw-feature");
-                var dot = new VisualElement(); dot.AddToClassList("pw-feature__dot"); row.Add(dot);
-                row.Add(Label(f[Mathf.Clamp(lang, 0, 2)], "pw-feature__text"));
-                list.Add(row);
-            }
-            sec.Add(Fold("Pyrite9PW.ShowFeatures", true, T(lang, "FEATURES", "機能", "기능"), list));
-            return sec;
-        }
+        protected override string[][] Features => FeatureList;
 
-        // fold: click the head (small title + chevron), state in EditorPrefs
-        static VisualElement Fold(string prefKey, bool defaultOpen, string title, VisualElement content)
-        {
-            var box = new VisualElement(); box.AddToClassList("pw-fold");
-            var head = new VisualElement(); head.AddToClassList("pw-fold__head");
-            head.Add(Label(title, "pw-fold__title"));
-            var chev = new VisualElement(); chev.AddToClassList("pw-fold__chevron");
-            bool open = EditorPrefs.GetBool(prefKey, defaultOpen);
-            chev.generateVisualContent += mgc =>
-            {
-                var p = mgc.painter2D;
-                p.strokeColor = new Color32(0x7D, 0x83, 0x91, 0xFF); p.lineWidth = 1.5f; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
-                p.BeginPath();
-                if (open) { p.MoveTo(new Vector2(2f, 4f)); p.LineTo(new Vector2(5f, 7f)); p.LineTo(new Vector2(8f, 4f)); }
-                else { p.MoveTo(new Vector2(4f, 2f)); p.LineTo(new Vector2(7f, 5f)); p.LineTo(new Vector2(4f, 8f)); }
-                p.Stroke();
-            };
-            head.Add(chev);
-            box.Add(head);
-            box.Add(content);
-            content.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
-            head.RegisterCallback<ClickEvent>(_ =>
-            {
-                open = !open;
-                EditorPrefs.SetBool(prefKey, open);
-                content.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
-                chev.MarkDirtyRepaint();
-            });
-            return box;
-        }
+        protected override string Intro() => T(lang, "Drop it into a humanoid avatar — it fits itself to that avatar's wrist when you build. Your scene is not changed.",
+            "ヒューマノイドのアバターに入れるだけで、ビルド時にそのアバターの手首に合わせます。シーンは変わりません。",
+            "휴머노이드 아바타에 넣기만 하면 빌드할 때 그 아바타의 손목에 맞춰집니다. 씬은 바뀌지 않습니다.");
 
         // ---------------------------------------------------------------- 01 basics
         VisualElement BasicSection()
@@ -762,405 +625,48 @@ namespace Pyrite9.PulseWatch
 
         static string Utc(int min) => $"UTC{(min < 0 ? "-" : "+")}{System.Math.Abs(min) / 60}:{System.Math.Abs(min) % 60:00}";
 
-        // check + text. The checkmark is drawn by hand (Unity's default image covers the gold fill)
-        static VisualElement Check(string path, string text)
+        // ---------------------------------------------------------------- 07 last build (the frame is the Kit's KitInspector.Record)
+        protected override KitBuildEntry Record(string avatar) => KitBuildRecord<PwBuildEntry>.Get(avatar);
+
+        protected override string OutsideAvatarNote() => T(lang, "Put the watch inside an avatar (under the object with the VRC Avatar Descriptor).",
+            "アバターの中（VRC Avatar Descriptor のオブジェクトの下）に入れてください。",
+            "아바타 안(VRC Avatar Descriptor가 있는 오브젝트 밑)에 넣어 주세요.");
+
+        protected override VisualElement NotBuiltFact() =>
+            Fact(T(lang, "Watch", "時計", "시계"), T(lang, "not built — needs a humanoid avatar", "作られていません — ヒューマノイドが必要", "안 만들어짐 — 휴머노이드 필요"), "pw-fact__value--gold");
+
+        protected override void AddBuiltFacts(VisualElement grid, KitBuildEntry entry)
         {
-            var box = new VisualElement(); box.AddToClassList("pw-check");
-            var tg = new Toggle { bindingPath = path };
-            tg.AddToClassList("pw-toggle");
-            var mark = tg.Q(className: "unity-toggle__checkmark");
-            if (mark != null)
-            {
-                mark.generateVisualContent += mgc =>
-                {
-                    if (!tg.value) return;
-                    var p = mgc.painter2D;
-                    p.strokeColor = new Color32(0x15, 0x17, 0x1C, 0xFF);
-                    p.lineWidth = 2f; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
-                    p.BeginPath();
-                    p.MoveTo(new Vector2(3.5f, 7.5f)); p.LineTo(new Vector2(6.5f, 10.5f)); p.LineTo(new Vector2(11.5f, 4.5f));
-                    p.Stroke();
-                };
-                tg.RegisterValueChangedCallback(_ => mark.MarkDirtyRepaint());
-            }
-            box.Add(tg);
-            box.Add(Label(text, "pw-check__text"));
-            return box;
-        }
-
-        // gauge + value. center = NaN: fills from the left (sizes); otherwise fills from the center (offsets).
-        // drag the gauge to change (snapped to step), double-click resets to def(); gold when not at def().
-        // Pulse Watch addition: an int property (utcOffsetMinutes) gets an IntegerField and is written as int
-        VisualElement GaugeRow(string path, string label, string tip, float min, float max, float center, System.Func<float> def, float step, string format)
-        {
-            bool centered = !float.IsNaN(center);
-            var first = serializedObject.FindProperty(path);
-            bool isInt = first != null && first.propertyType == SerializedPropertyType.Integer;
-            var row = new VisualElement(); row.AddToClassList("pw-offset");
-            row.tooltip = tip;
-            row.Add(Label(label, "pw-label"));
-
-            var gauge = new VisualElement(); gauge.AddToClassList("pw-gauge");
-            var track = new VisualElement(); track.AddToClassList("pw-gauge__track"); gauge.Add(track);
-            var zero = new VisualElement(); zero.AddToClassList("pw-gauge__zero"); gauge.Add(zero);
-            if (!centered) zero.style.display = DisplayStyle.None;
-            var fill = new VisualElement(); fill.AddToClassList("pw-gauge__fill"); gauge.Add(fill);
-            var knob = new VisualElement(); knob.AddToClassList("pw-gauge__knob"); gauge.Add(knob);
-            row.Add(gauge);
-
-            VisualElement field = isInt ? (VisualElement)new IntegerField { bindingPath = path } : new FloatField { bindingPath = path, formatString = format };
-            field.AddToClassList("pw-value");
-            row.Add(field);
-
-            float ToT(float v)
-            {
-                v = Mathf.Clamp(v, min, max);
-                if (!centered) return (v - min) / (max - min);
-                return v < center ? 0.5f * (v - min) / (center - min) : 0.5f + 0.5f * (v - center) / (max - center);
-            }
-            float FromT(float t)
-            {
-                t = Mathf.Clamp01(t);
-                if (!centered) return Mathf.Lerp(min, max, t);
-                return t < 0.5f ? Mathf.Lerp(min, center, t * 2f) : Mathf.Lerp(center, max, t * 2f - 1f);
-            }
-            void Show()
-            {
-                var prop = serializedObject.FindProperty(path);
-                if (prop == null) return;
-                float v = isInt ? prop.intValue : prop.floatValue;
-                float t = ToT(v);
-                float from = centered ? ToT(center) : 0f;
-                fill.style.left = Length.Percent(Mathf.Min(t, from) * 100f);
-                fill.style.width = Length.Percent(Mathf.Abs(t - from) * 100f);
-                knob.style.left = Length.Percent(t * 100f);
-                row.EnableInClassList("pw-offset--on", Mathf.Abs(v - def()) > step * 0.5f);
-            }
-            Show();
-            live.Add(Show);
-
-            void Set(float v)
-            {
-                v = Mathf.Clamp(Mathf.Round(v / step) * step, min, max);
-                var prop = serializedObject.FindProperty(path);
-                if (isInt)
-                {
-                    int iv = Mathf.RoundToInt(v);
-                    if (prop.intValue == iv) return;
-                    prop.intValue = iv;
-                }
-                else
-                {
-                    if (Mathf.Approximately(prop.floatValue, v)) return;
-                    prop.floatValue = v;
-                }
-                serializedObject.ApplyModifiedProperties();
-                Show();
-            }
-            // a number typed past the gauge's ends is pulled back in (the build clamps to the field's [Range] as well)
-            field.RegisterCallback<ChangeEvent<float>>(e => { if (e.newValue < min || e.newValue > max) Set(e.newValue); else Show(); });
-            field.RegisterCallback<ChangeEvent<int>>(e => { if (e.newValue < min || e.newValue > max) Set(e.newValue); else Show(); });
-            bool drag = false;
-            void SetFrom(Vector2 local)
-            {
-                float w = gauge.contentRect.width;
-                if (w < 1f) return;
-                Set(FromT(local.x / w));
-            }
-            gauge.RegisterCallback<PointerDownEvent>(e =>
-            {
-                if (e.button != 0) return;
-                if (e.clickCount == 2) { Set(def()); return; }
-                drag = true; gauge.CapturePointer(e.pointerId); SetFrom(e.localPosition);
-            });
-            gauge.RegisterCallback<PointerMoveEvent>(e => { if (drag) SetFrom(e.localPosition); });
-            gauge.RegisterCallback<PointerUpEvent>(e => { drag = false; gauge.ReleasePointer(e.pointerId); });
-            return row;
-        }
-
-        // button group bound to an int/enum property; the 'on' item refreshes in place (Poll)
-        VisualElement Seg(string path, int[] values, string[] names, bool small = false)
-        {
-            var seg = new VisualElement(); seg.AddToClassList("pw-seg");
-            if (small) seg.AddToClassList("pw-seg--small");
-            var items = new List<(Button b, int v)>();
-            void Refresh()
-            {
-                var prop = serializedObject.FindProperty(path);
-                if (prop == null) return;
-                foreach (var (b, v) in items) b.EnableInClassList("pw-seg__item--on", v == prop.intValue);
-            }
-            for (int i = 0; i < values.Length; i++)
-            {
-                int v = values[i];
-                var b = new Button(() =>
-                {
-                    var prop = serializedObject.FindProperty(path);
-                    prop.intValue = v;
-                    serializedObject.ApplyModifiedProperties();
-                    serializedObject.Update();
-                    Refresh();
-                }) { text = names[i] };
-                b.AddToClassList("pw-seg__item");
-                if (i == 0) b.AddToClassList("pw-seg__item--first");
-                seg.Add(b);
-                items.Add((b, v));
-            }
-            Refresh();
-            live.Add(Refresh);
-            return seg;
-        }
-
-        // ---------------------------------------------------------------- 06 last build
-        VisualElement BuildSection()
-        {
-            var pw = Pw;
-            var desc = pw.GetComponentInParent<VRCAvatarDescriptor>(true);
-            var rec = desc != null ? PwBuildRecord.Get(desc.gameObject.name) : null;
-            string meta = rec != null ? $"{rec.avatar} · {ShortTime(rec.time)}" : null;
-            var sec = Section(Num(), T(lang, "LAST BUILD", "最後のビルド", "마지막 빌드"), meta);
-
-            if (desc == null)
-                sec.Add(Label(T(lang, "Put the watch inside an avatar (under the object with the VRC Avatar Descriptor).",
-                    "アバターの中（VRC Avatar Descriptor のオブジェクトの下）に入れてください。",
-                    "아바타 안(VRC Avatar Descriptor가 있는 오브젝트 밑)에 넣어 주세요."), "pw-note"));
-            else if (rec == null)
-                sec.Add(Label(T(lang, "No build yet — Play or Build & Test fills this in.",
-                    "まだビルドの記録がありません。Play または Build & Test で表示されます。",
-                    "아직 빌드 기록이 없습니다. Play 또는 Build & Test 때 채워집니다."), "pw-note"));
-            else
-            {
-                var grid = new VisualElement(); grid.AddToClassList("pw-facts");
-                sec.Add(grid);
-                if (rec.built)
-                {
-                    grid.Add(Fact(T(lang, "Wrist", "手首", "손목"),
-                        rec.side == (int)PulseWatchSide.Right ? T(lang, "Right", "右手", "오른손") : T(lang, "Left", "左手", "왼손"), null));
-                    // D76: forearm s x size k = the watch's v; gold on v (an odd rig or an odd size is worth a look). Records from
-                    // 0.1.4 and before have no size (1)
-                    float k = rec.size > 0f ? rec.size : 1f, v = rec.scale * k;
-                    bool far = v < 0.4f || v > 2f;
-                    string size = "×" + rec.scale.ToString("0.00")
-                        + (Mathf.Abs(k - 1f) > 0.001f ? " · " + T(lang, "size", "大きさ", "크기") + " ×" + k.ToString("0.00") + " → ×" + v.ToString("0.00") : "");
-                    grid.Add(Fact(T(lang, "Size", "大きさ", "크기"),
-                        size + (far ? T(lang, " — far from the reference size", " — 基準の大きさから遠い", " — 기준 크기와 멂") : ""), far ? "pw-fact__value--gold" : null));
-                    // D77: only when raised (records from before it have 1)
-                    float m = rec.overSleeve > 0f ? rec.overSleeve : 1f;
-                    if (Mathf.Abs(m - 1f) > 0.001f)
-                        grid.Add(Fact(T(lang, "Over sleeve", "袖の上", "소매 위"),
-                            "×" + m.ToString("0.0") + " (" + (PulseWatchConst.DepthBias * rec.scale * m * 1000f).ToString("0") + " mm)", null));
-                    grid.Add(Fact(T(lang, "Clock", "時計", "시계"),
-                        Utc(rec.utcOffsetMinutes) + (rec.autoTimeZone ? T(lang, " (this PC)", "（この PC）", " (이 PC)") : "")
-                        + (rec.daylightSaving ? T(lang, " + daylight saving", " + 夏時間", " + 서머타임") : "")
-                        + (rec.hour12 ? " · AM/PM" : ""), null));
-                    grid.Add(Fact(T(lang, "Features", "機能", "기능"),
-                        $"{rec.featuresOn} / 13" + (rec.debugMeter ? T(lang, " + debug meter", " + デバッグメーター", " + 디버그 막대") : ""), rec.debugMeter ? "pw-fact__value--gold" : null));
-                    // D75: where MA put the submenu (read from the built menu); empty = not found — the warning below says why.
-                    // Only when that check ran (an older record has no path and is not a missing menu)
-                    if (rec.menuChecked) grid.Add(Fact(T(lang, "Menu", "メニュー", "메뉴"),
-                        string.IsNullOrEmpty(rec.menuPath) ? T(lang, "not found", "見つかりません", "못 찾음") : rec.menuPath.Replace("/", " > "),
-                        string.IsNullOrEmpty(rec.menuPath) ? "pw-fact__value--warn" : null));
-                    grid.Add(Fact(T(lang, "Synced", "同期", "동기화"), rec.syncedBits + " bit", null));
-                    grid.Add(Fact(T(lang, "FX layers", "FX レイヤー", "FX 레이어"), rec.fxLayers.ToString(), null));
-                    grid.Add(Fact(T(lang, "Contacts", "コンタクト", "Contact"), rec.contacts.ToString(), null));
-                }
-                else
-                    grid.Add(Fact(T(lang, "Watch", "時計", "시계"), T(lang, "not built — needs a humanoid avatar", "作られていません — ヒューマノイドが必要", "안 만들어짐 — 휴머노이드 필요"), "pw-fact__value--gold"));
-                grid.Add(Fact(T(lang, "Warnings", "警告", "경고"), rec.warnings.Count == 0 ? T(lang, "none", "なし", "없음") : rec.warnings.Count.ToString(),
-                    rec.warnings.Count == 0 ? null : "pw-fact__value--warn"));
-                if (rec.version != PulseWatchConst.Version)
-                    grid.Add(Fact(T(lang, "Built with", "ビルド時の版", "빌드 버전"), "v" + rec.version + T(lang, " — rebuild", " — 再ビルドを", " — 다시 빌드 필요"), "pw-fact__value--gold"));
-                // English, as in the build log. OK folds one per avatar and warning
-                for (int i = 0; i < Mathf.Min(6, rec.warnings.Count); i++)
-                    sec.Add(Warn(rec.warnings[i], rec.avatar + "/" + rec.warnings[i]));
-                if (rec.warnings.Count > 6) sec.Add(Label($"… +{rec.warnings.Count - 6}", "pw-note"));
-            }
-
-            var buttons = new VisualElement(); buttons.AddToClassList("pw-buttons");
-            var logPath = Path.GetFullPath(PulseWatchConst.LogPath);
-            var logBtn = new Button(() => EditorUtility.OpenWithDefaultApp(logPath)) { text = T(lang, "Build log", "ビルドログ", "빌드 로그") };
-            logBtn.AddToClassList("pw-button");
-            logBtn.SetEnabled(File.Exists(logPath));
-            buttons.Add(logBtn);
-            var readme = ReadmePath();
-            var rmBtn = new Button(() => EditorUtility.OpenWithDefaultApp(readme)) { text = "README" };
-            rmBtn.AddToClassList("pw-button");
-            rmBtn.SetEnabled(readme != null);
-            buttons.Add(rmBtn);
-            sec.Add(buttons);
-            return sec;
-        }
-
-        // ---------------------------------------------------------------- 07 changelog
-        VisualElement ChangelogSection()
-        {
-            var readme = ReadmePath();
-            var entries = readme != null ? ReadChangelog(readme) : new List<(string ver, string date, string text)>();
-            var cur = entries.FirstOrDefault(e => e.ver == PulseWatchConst.Version);
-            if (cur.ver == null && entries.Count > 0) cur = entries[0];
-            var sec = Section(Num(), T(lang, "CHANGELOG", "更新履歴", "변경 기록"), cur.ver != null ? "v" + cur.ver + " · " + cur.date : null);
-            var content = new VisualElement();
-            if (cur.ver == null) content.Add(Label(T(lang, "See the README.", "README を見てください。", "README를 보세요."), "pw-note"));
-            else content.Add(Label(cur.text, "pw-changelog"));
-            if (readme != null)
-            {
-                var all = Label(T(lang, "Full changelog — README", "すべての更新履歴 — README", "전체 변경 기록 — README"), "pw-link");
-                all.RegisterCallback<ClickEvent>(_ => EditorUtility.OpenWithDefaultApp(readme));
-                content.Add(all);
-            }
-            sec.Add(Fold("Pyrite9PW.ShowChangelog", true, T(lang, "THIS VERSION", "この版", "이번 버전"), content));
-            return sec;
-        }
-
-        // README '## 변경 기록 / Changelog / 更新履歴' lines "- **0.1.0** (2026-10-21): text" (indented next lines are joined)
-        static List<(string ver, string date, string text)> ReadChangelog(string path)
-        {
-            var list = new List<(string ver, string date, string text)>();
-            try
-            {
-                bool inSec = false;
-                var rx = new System.Text.RegularExpressions.Regex(@"^-\s*\*\*(?<v>[0-9][0-9.]*)\*\*\s*[(（](?<d>[^)）]*)[)）]\s*[:：]\s*(?<t>.*)$");
-                foreach (var line in File.ReadAllLines(path))
-                {
-                    if (line.StartsWith("## ")) { inSec = line.Contains("Changelog") || line.Contains("변경 기록") || line.Contains("更新履歴"); continue; }
-                    if (!inSec) continue;
-                    var m = rx.Match(line.Trim());
-                    if (m.Success) list.Add((m.Groups["v"].Value, m.Groups["d"].Value.Trim(), Plain(m.Groups["t"].Value)));
-                    else if (list.Count > 0 && line.StartsWith("  ") && line.Trim().Length > 0)
-                    {
-                        var last = list[list.Count - 1];
-                        list[list.Count - 1] = (last.ver, last.date, last.text + " " + Plain(line.Trim()));
-                    }
-                }
-            }
-            catch { }
-            return list;
-        }
-
-        static string Plain(string md) => md.Replace("**", "").Replace("`", "");
-
-        // ---------------------------------------------------------------- paths
-        string EditorDir()
-        {
-            var script = MonoScript.FromScriptableObject(this);
-            return script != null ? Path.GetDirectoryName(AssetDatabase.GetAssetPath(script)) : null;
-        }
-
-        string PackageDir() { var d = EditorDir(); return d != null ? Path.GetDirectoryName(d) : null; }
-
-        string ReadmePath()
-        {
-            var pkg = PackageDir();
-            if (pkg == null) return null;
-            string name = lang == 1 ? "README_jp.md" : lang == 2 ? "README_ko.md" : "README_en.md";
-            var p = Path.GetFullPath(Path.Combine(pkg, name));
-            return File.Exists(p) ? p : null;
-        }
-
-        static string ShortTime(string t)
-        {
-            if (!System.DateTime.TryParse(t, out var d)) return t;
-            return d.Date == System.DateTime.Today ? d.ToString("HH:mm") : d.ToString("MM-dd HH:mm");
-        }
-
-        // ---------------------------------------------------------------- shared pieces
-        // warning: orange box with a drawn warning sign (triangle + '!') — has to read as a warning at a glance.
-        // okKey: an OK button folds the box to one dim line, remembered in EditorPrefs; the folded line's button opens it again. null = no button
-        VisualElement Warn(string text, string okKey = null)
-        {
-            var box = new VisualElement(); box.AddToClassList("pw-warn");
-            var icon = new VisualElement(); icon.AddToClassList("pw-warn__icon");
-            icon.generateVisualContent += mgc =>
-            {
-                var p = mgc.painter2D;
-                p.fillColor = new Color32(0xFF, 0x8A, 0x4C, 0xFF);
-                p.BeginPath(); p.MoveTo(new Vector2(9f, 1f)); p.LineTo(new Vector2(17.5f, 16.5f)); p.LineTo(new Vector2(0.5f, 16.5f)); p.ClosePath(); p.Fill();
-                p.strokeColor = new Color32(0x3A, 0x1F, 0x14, 0xFF); p.lineWidth = 2f; p.lineCap = LineCap.Round;
-                p.BeginPath(); p.MoveTo(new Vector2(9f, 6.5f)); p.LineTo(new Vector2(9f, 11f)); p.Stroke();
-                p.BeginPath(); p.MoveTo(new Vector2(9f, 13.8f)); p.LineTo(new Vector2(9f, 14f)); p.Stroke();
-            };
-            box.Add(icon);
-            var label = Label(text, "pw-warn__text");
-            box.Add(label);
-            if (okKey == null) return box;
-
-            string pref = "Pyrite9PW.WarnOk." + okKey;
-            var btn = new Button(); btn.AddToClassList("pw-warn__ok");
-            void Show(bool ok)
-            {
-                box.EnableInClassList("pw-warn--ok", ok);
-                label.tooltip = ok ? text : null;   // folded to one line: the whole text on hover
-                btn.text = ok ? T(lang, "Show", "開く", "펼치기") : T(lang, "OK", "確認", "확인");
-                btn.tooltip = ok ? null : T(lang, "Seen it — fold this warning for this avatar.", "確認済み — このアバターのこの警告をたたみます。", "확인함 — 이 아바타의 이 경고를 접습니다.");
-            }
-            btn.clicked += () =>
-            {
-                bool ok = !EditorPrefs.GetBool(pref, false);
-                if (ok) EditorPrefs.SetBool(pref, true); else EditorPrefs.DeleteKey(pref);
-                Show(ok);
-            };
-            Show(EditorPrefs.GetBool(pref, false));
-            box.Add(btn);
-            return box;
-        }
-
-        static Label Label(string text, string cls)
-        {
-            var l = new Label(text);
-            if (cls != null) foreach (var k in cls.Split(' ')) l.AddToClassList(k);
-            return l;
-        }
-
-        static VisualElement Section(string num, string title, string meta)
-        {
-            var sec = new VisualElement(); sec.AddToClassList("pw-section");
-            var head = new VisualElement(); head.AddToClassList("pw-section__head");
-            head.Add(Label(num, "pw-section__num"));
-            head.Add(Label(title, "pw-section__title"));
-            if (meta != null) head.Add(Label(meta, "pw-section__meta"));
-            sec.Add(head);
-            return sec;
-        }
-
-        static VisualElement Divider() { var d = new VisualElement(); d.AddToClassList("pw-divider"); return d; }
-
-        static VisualElement Row(string label, string tip, VisualElement control)
-        {
-            var row = new VisualElement(); row.AddToClassList("pw-row");
-            row.tooltip = tip;
-            row.Add(Label(label, "pw-label"));
-            control.AddToClassList("pw-row__control");
-            row.Add(control);
-            return row;
-        }
-
-        // child row: a setting that only works with the row above it (UTC offset under Time zone).
-        // Indented with a drawn connector from the parent; the caller dims it (SetEnabled) while the parent is off — it stays in
-        // place so the dependency reads at a glance. Wrap the parent row and its children in a 'pw-group' so they sit together
-        static VisualElement Child(VisualElement row)
-        {
-            row.AddToClassList("pw-row--child");
-            var link = new VisualElement(); link.AddToClassList("pw-row__link");
-            link.pickingMode = PickingMode.Ignore;
-            link.generateVisualContent += mgc =>
-            {
-                var r = link.contentRect;
-                var p = mgc.painter2D;
-                p.strokeColor = new Color32(0x5A, 0x60, 0x6C, 0xFF); p.lineWidth = 1.2f; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
-                p.BeginPath(); p.MoveTo(new Vector2(1.5f, 0f)); p.LineTo(new Vector2(1.5f, r.height - 1f)); p.LineTo(new Vector2(r.width, r.height - 1f)); p.Stroke();
-            };
-            row.Insert(0, link);
-            return row;
-        }
-
-        static VisualElement Fact(string label, string value, string valueCls)
-        {
-            var row = new VisualElement(); row.AddToClassList("pw-fact");
-            row.Add(Label(label, "pw-label"));
-            var v = Label(value, "pw-fact__value");
-            if (valueCls != null) v.AddToClassList(valueCls);
-            row.Add(v);
-            return row;
+            var rec = (PwBuildEntry)entry;
+            grid.Add(Fact(T(lang, "Wrist", "手首", "손목"),
+                rec.side == (int)PulseWatchSide.Right ? T(lang, "Right", "右手", "오른손") : T(lang, "Left", "左手", "왼손"), null));
+            // D76: forearm s x size k = the watch's v; gold on v (an odd rig or an odd size is worth a look). Records from
+            // 0.1.4 and before have no size (1)
+            float k = rec.size > 0f ? rec.size : 1f, v = rec.scale * k;
+            bool far = v < 0.4f || v > 2f;
+            string size = "×" + rec.scale.ToString("0.00")
+                + (Mathf.Abs(k - 1f) > 0.001f ? " · " + T(lang, "size", "大きさ", "크기") + " ×" + k.ToString("0.00") + " → ×" + v.ToString("0.00") : "");
+            grid.Add(Fact(T(lang, "Size", "大きさ", "크기"),
+                size + (far ? T(lang, " — far from the reference size", " — 基準の大きさから遠い", " — 기준 크기와 멂") : ""), far ? "pw-fact__value--gold" : null));
+            // D77: only when raised (records from before it have 1)
+            float m = rec.overSleeve > 0f ? rec.overSleeve : 1f;
+            if (Mathf.Abs(m - 1f) > 0.001f)
+                grid.Add(Fact(T(lang, "Over sleeve", "袖の上", "소매 위"),
+                    "×" + m.ToString("0.0") + " (" + (PulseWatchConst.DepthBias * rec.scale * m * 1000f).ToString("0") + " mm)", null));
+            grid.Add(Fact(T(lang, "Clock", "時計", "시계"),
+                Utc(rec.utcOffsetMinutes) + (rec.autoTimeZone ? T(lang, " (this PC)", "（この PC）", " (이 PC)") : "")
+                + (rec.daylightSaving ? T(lang, " + daylight saving", " + 夏時間", " + 서머타임") : "")
+                + (rec.hour12 ? " · AM/PM" : ""), null));
+            grid.Add(Fact(T(lang, "Features", "機能", "기능"),
+                $"{rec.featuresOn} / 13" + (rec.debugMeter ? T(lang, " + debug meter", " + デバッグメーター", " + 디버그 막대") : ""), rec.debugMeter ? "pw-fact__value--gold" : null));
+            // D75: where MA put the submenu (read from the built menu); empty = not found — the warning below says why.
+            // Only when that check ran (an older record has no path and is not a missing menu)
+            if (rec.menuChecked) grid.Add(Fact(T(lang, "Menu", "メニュー", "메뉴"),
+                string.IsNullOrEmpty(rec.menuPath) ? T(lang, "not found", "見つかりません", "못 찾음") : rec.menuPath.Replace("/", " > "),
+                string.IsNullOrEmpty(rec.menuPath) ? "pw-fact__value--warn" : null));
+            grid.Add(Fact(T(lang, "Synced", "同期", "동기화"), rec.syncedBits + " bit", null));
+            grid.Add(Fact(T(lang, "FX layers", "FX レイヤー", "FX 레이어"), rec.fxLayers.ToString(), null));
+            grid.Add(Fact(T(lang, "Contacts", "コンタクト", "Contact"), rec.contacts.ToString(), null));
         }
     }
 }
